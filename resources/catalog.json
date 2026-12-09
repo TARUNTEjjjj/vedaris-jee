@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "project": "vedaris-jee",
   "title": "Vedaris PCM resource library",
-  "fetchedAt": "2026-12-08T14:57:04.121Z",
-  "attemptedAt": "2026-12-08T14:56:42.629Z",
+  "fetchedAt": "2026-12-09T17:25:39.311Z",
+  "attemptedAt": "2026-12-09T17:25:18.978Z",
   "status": "live",
   "errors": [],
   "excludedSeeds": [],
@@ -43,20 +43,20 @@
         "statistics",
         "visualization"
       ],
-      "stars": 3372,
+      "stars": 3375,
       "forks": 1633,
-      "pushedAt": "2026-12-08T14:48:10.000Z",
+      "pushedAt": "2026-12-09T16:16:27.000Z",
       "license": null,
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
       "score": 87.64,
-      "reason": "Mathematics and visualization resource; 3372 GitHub stars."
+      "reason": "Mathematics and visualization resource; 3375 GitHub stars."
     },
     {
       "id": 4528770,
@@ -73,17 +73,17 @@
       ],
       "stars": 1518,
       "forks": 221,
-      "pushedAt": "2026-12-08T12:57:54.000Z",
+      "pushedAt": "2026-12-09T07:18:19.000Z",
       "license": "LGPL-3.0",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 85.91,
+      "score": 85.9,
       "reason": "Mathematics and visualization resource; 1518 GitHub stars."
     },
     {
@@ -106,13 +106,13 @@
       "license": "MIT",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 83.94,
+      "score": 83.93,
       "reason": "Mathematics and visualization resource; 1856 GitHub stars."
     },
     {
@@ -135,13 +135,13 @@
       "license": "Unlicense",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 80.49,
+      "score": 80.47,
       "reason": "Mathematics and visualization resource; 505 GitHub stars."
     },
     {
@@ -177,7 +177,7 @@
       "license": "MIT",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
@@ -209,20 +209,20 @@
         "search",
         "sort"
       ],
-      "stars": 34954,
-      "forks": 7931,
-      "pushedAt": "2026-12-05T15:22:25.000Z",
+      "stars": 34959,
+      "forks": 7933,
+      "pushedAt": "2026-12-09T16:04:14.000Z",
       "license": "MIT",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 72.64,
-      "reason": "Mathematics and visualization resource; 34954 GitHub stars."
+      "score": 72.72,
+      "reason": "Mathematics and visualization resource; 34959 GitHub stars."
     },
     {
       "id": 85371262,
@@ -251,20 +251,20 @@
         "traveling-salesman",
         "tree-algorithms"
       ],
-      "stars": 18923,
-      "forks": 4517,
+      "stars": 18924,
+      "forks": 4518,
       "pushedAt": "2026-11-09T15:46:08.000Z",
       "license": "MIT",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 70.65,
-      "reason": "Mathematics and visualization resource; 18923 GitHub stars."
+      "score": 70.62,
+      "reason": "Mathematics and visualization resource; 18924 GitHub stars."
     },
     {
       "id": 1149023093,
@@ -292,20 +292,20 @@
         "speech-processing",
         "statistics"
       ],
-      "stars": 7832,
-      "forks": 973,
+      "stars": 7836,
+      "forks": 974,
       "pushedAt": "2026-11-30T05:19:18.000Z",
       "license": "Apache-2.0",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 69.24,
-      "reason": "Mathematics and visualization resource; 7832 GitHub stars."
+      "score": 69.22,
+      "reason": "Mathematics and visualization resource; 7836 GitHub stars."
     },
     {
       "id": 54614238,
@@ -334,20 +334,20 @@
         "utilities",
         "utils"
       ],
-      "stars": 6044,
+      "stars": 6047,
       "forks": 1395,
-      "pushedAt": "2026-12-08T14:18:36.000Z",
+      "pushedAt": "2026-12-09T14:14:19.000Z",
       "license": "Apache-2.0",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 68.91,
-      "reason": "Mathematics and visualization resource; 6044 GitHub stars."
+      "score": 68.9,
+      "reason": "Mathematics and visualization resource; 6047 GitHub stars."
     },
     {
       "id": 68885535,
@@ -361,20 +361,20 @@
         "programming-language",
         "visualization"
       ],
-      "stars": 8028,
+      "stars": 8031,
       "forks": 363,
       "pushedAt": "2026-11-06T07:53:31.000Z",
       "license": "MIT",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 68.71,
-      "reason": "Mathematics and visualization resource; 8028 GitHub stars."
+      "score": 68.69,
+      "reason": "Mathematics and visualization resource; 8031 GitHub stars."
     },
     {
       "id": 97086543,
@@ -397,20 +397,20 @@
         "sort",
         "sorting-algorithms"
       ],
-      "stars": 34285,
-      "forks": 5830,
+      "stars": 34288,
+      "forks": 5829,
       "pushedAt": "2026-03-07T14:45:13.000Z",
       "license": "GPL-3.0",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 68.37,
-      "reason": "Mathematics and visualization resource; 34285 GitHub stars."
+      "score": 68.36,
+      "reason": "Mathematics and visualization resource; 34288 GitHub stars."
     },
     {
       "id": 482533450,
@@ -439,20 +439,20 @@
         "sql",
         "statistics"
       ],
-      "stars": 4441,
+      "stars": 4443,
       "forks": 636,
       "pushedAt": "2026-12-07T00:20:50.000Z",
       "license": "MIT",
       "category": "mathematics",
       "sourceQuery": "topic:mathematics",
-      "fetchedAt": "2026-12-08T14:56:46.622Z",
+      "fetchedAt": "2026-12-09T17:25:22.382Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:mathematics"
       ],
-      "score": 68.19,
-      "reason": "Mathematics and visualization resource; 4441 GitHub stars."
+      "score": 68.17,
+      "reason": "Mathematics and visualization resource; 4443 GitHub stars."
     },
     {
       "id": 1079456184,
@@ -478,20 +478,20 @@
         "scientific-computing",
         "scientific-visualization"
       ],
-      "stars": 59961,
-      "forks": 5224,
+      "stars": 60086,
+      "forks": 5242,
       "pushedAt": "2026-12-07T09:22:48.000Z",
       "license": "MIT",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 73.86,
-      "reason": "Scientific exploration resource; 59961 GitHub stars."
+      "score": 73.83,
+      "reason": "Scientific exploration resource; 60086 GitHub stars."
     },
     {
       "id": 47859258,
@@ -511,18 +511,18 @@
         "xgo"
       ],
       "stars": 9503,
-      "forks": 567,
-      "pushedAt": "2026-11-24T02:16:12.000Z",
+      "forks": 568,
+      "pushedAt": "2026-12-08T22:19:17.000Z",
       "license": "Apache-2.0",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 69.51,
+      "score": 69.87,
       "reason": "Scientific exploration resource; 9503 GitHub stars."
     },
     {
@@ -552,20 +552,20 @@
         "utilities",
         "utils"
       ],
-      "stars": 6044,
+      "stars": 6047,
       "forks": 1395,
-      "pushedAt": "2026-12-08T14:18:36.000Z",
+      "pushedAt": "2026-12-09T14:14:19.000Z",
       "license": "Apache-2.0",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 68.91,
-      "reason": "Scientific exploration resource; 6044 GitHub stars."
+      "score": 68.9,
+      "reason": "Scientific exploration resource; 6047 GitHub stars."
     },
     {
       "id": 521191759,
@@ -594,20 +594,20 @@
         "scientific-computing",
         "simulation"
       ],
-      "stars": 5399,
+      "stars": 5400,
       "forks": 482,
-      "pushedAt": "2026-12-03T07:36:06.000Z",
+      "pushedAt": "2026-12-09T16:59:16.000Z",
       "license": null,
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 68.52,
-      "reason": "Scientific exploration resource; 5399 GitHub stars."
+      "score": 68.66,
+      "reason": "Scientific exploration resource; 5400 GitHub stars."
     },
     {
       "id": 1287804060,
@@ -636,20 +636,20 @@
         "scientific-computing",
         "scientific-research"
       ],
-      "stars": 5039,
+      "stars": 5041,
       "forks": 538,
-      "pushedAt": "2026-12-08T14:56:48.000Z",
+      "pushedAt": "2026-12-09T16:59:58.000Z",
       "license": "Apache-2.0",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
       "score": 68.51,
-      "reason": "Scientific exploration resource; 5039 GitHub stars."
+      "reason": "Scientific exploration resource; 5041 GitHub stars."
     },
     {
       "id": 1288402762,
@@ -675,20 +675,20 @@
         "science",
         "scientific-computing"
       ],
-      "stars": 4485,
+      "stars": 4492,
       "forks": 561,
       "pushedAt": "2026-12-08T12:58:06.000Z",
       "license": "Apache-2.0",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 68.26,
-      "reason": "Scientific exploration resource; 4485 GitHub stars."
+      "score": 68.23,
+      "reason": "Scientific exploration resource; 4492 GitHub stars."
     },
     {
       "id": 30260406,
@@ -712,20 +712,20 @@
         "scientific-computing",
         "volunteer-computing"
       ],
-      "stars": 2531,
+      "stars": 2532,
       "forks": 532,
-      "pushedAt": "2026-12-08T11:12:05.000Z",
+      "pushedAt": "2026-12-09T12:31:12.000Z",
       "license": "LGPL-3.0",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
       "score": 67.01,
-      "reason": "Scientific exploration resource; 2531 GitHub stars."
+      "reason": "Scientific exploration resource; 2532 GitHub stars."
     },
     {
       "id": 37287688,
@@ -745,20 +745,20 @@
         "radiuss",
         "scientific-computing"
       ],
-      "stars": 2315,
-      "forks": 676,
-      "pushedAt": "2026-12-08T06:26:56.000Z",
+      "stars": 2316,
+      "forks": 677,
+      "pushedAt": "2026-12-09T17:15:39.000Z",
       "license": "BSD-3-Clause",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 66.81,
-      "reason": "Scientific exploration resource; 2315 GitHub stars."
+      "score": 66.82,
+      "reason": "Scientific exploration resource; 2316 GitHub stars."
     },
     {
       "id": 1759835,
@@ -777,20 +777,20 @@
         "simulation",
         "tor"
       ],
-      "stars": 1752,
-      "forks": 294,
-      "pushedAt": "2026-12-08T14:23:13.000Z",
+      "stars": 1753,
+      "forks": 295,
+      "pushedAt": "2026-12-08T16:16:11.000Z",
       "license": null,
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 66.22,
-      "reason": "Scientific exploration resource; 1752 GitHub stars."
+      "score": 66.19,
+      "reason": "Scientific exploration resource; 1753 GitHub stars."
     },
     {
       "id": 800928,
@@ -811,20 +811,20 @@
         "reproducible-research",
         "scientific-computing"
       ],
-      "stars": 1682,
-      "forks": 768,
-      "pushedAt": "2026-12-08T12:48:32.000Z",
+      "stars": 1683,
+      "forks": 769,
+      "pushedAt": "2026-12-09T01:03:10.000Z",
       "license": "Apache-2.0",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 66.13,
-      "reason": "Scientific exploration resource; 1682 GitHub stars."
+      "score": 66.11,
+      "reason": "Scientific exploration resource; 1683 GitHub stars."
     },
     {
       "id": 46297649,
@@ -843,17 +843,17 @@
       ],
       "stars": 1451,
       "forks": 639,
-      "pushedAt": "2026-12-08T10:18:54.000Z",
+      "pushedAt": "2026-12-09T13:55:26.000Z",
       "license": null,
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 65.8,
+      "score": 65.81,
       "reason": "Scientific exploration resource; 1451 GitHub stars."
     },
     {
@@ -882,13 +882,13 @@
       "license": "MIT",
       "category": "science",
       "sourceQuery": "topic:scientific-computing",
-      "fetchedAt": "2026-12-08T14:56:56.754Z",
+      "fetchedAt": "2026-12-09T17:25:32.045Z",
       "provenance": "github",
       "stale": false,
       "sourceQueries": [
         "topic:scientific-computing"
       ],
-      "score": 65.42,
+      "score": 65.4,
       "reason": "Scientific exploration resource; 2094 GitHub stars."
     }
   ]
