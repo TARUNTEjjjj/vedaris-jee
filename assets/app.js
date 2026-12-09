@@ -365,12 +365,23 @@ async function init() {
     if(route()!=='pyq')render();
   },100);
  });
- writer=await acquireWorkspaceWriter({onModeChange:()=>{if(document.readyState!=='loading')queueMicrotask(updateWriterUI)}});
- window.addEventListener('pagehide',()=>{disposePYQ?.();disposePYQ=null;disposeDashboard?.();disposeDashboard=null;flushTime();trackingActive=false;writer.release();});
+ let unloaded=false;
+ const releaseOnHide=()=>{unloaded=true;disposePYQ?.();disposePYQ=null;disposeDashboard?.();disposeDashboard=null;flushTime();trackingActive=false;writer.release();};
+ window.addEventListener('pagehide',releaseOnHide);
+ const writerOpts={onModeChange:()=>{if(document.readyState!=='loading')queueMicrotask(updateWriterUI)}};
+ writer=await acquireWorkspaceWriter(writerOpts);
+ if(unloaded){writer.release();return;}
  document.addEventListener('visibilitychange',()=>{flushTime();trackingActive=!document.hidden&&route()==='practice'&&!!$('#response-area')&&!!session&&!session.finishedAt&&writer.mode!=='reader';timingCursor=performance.now();});
  window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
  try {const response=await fetch(new URL('../data/archive.json',import.meta.url),{signal:AbortSignal.timeout(8000)});if(!response.ok)throw new Error('Archive download failed');const data=await response.json();const errors=validateArchive(data);if(errors.length)throw new Error('Archive metadata failed validation');archive=data;}catch(error){archiveError='The paper catalog could not load. Original practice is still available; reconnect and reload to try the archive again.';notify(archiveError,true)}
  try{contentManifest=await loadContentManifest();}catch(error){contentError=error.message;}
+ for(let attempt=0;attempt<6&&!unloaded&&writer.mode==='reader';attempt++){
+  writer.release();
+  await new Promise(resolve=>setTimeout(resolve,25));
+  if(unloaded)break;
+  writer=await acquireWorkspaceWriter(writerOpts);
+ }
+ if(unloaded){writer.release();return;}
  try {const raw=localStorage.getItem(key('session'));if(raw){session=restoreSession(raw);if(!session){blocked.add('session');notify('The saved session could not be restored. It has been preserved. Start a new session in a different browser profile or clear that saved entry after backing it up.',true)}}}catch{saveFailed=true;notify('Browser storage is unavailable. Work in this tab may not persist.',true)}
  try {const raw=localStorage.getItem(key('progress'));if(raw)progress=importProgress(raw,emptyProgress());}catch{blocked.add('progress');notify('Saved progress could not be validated and has been preserved. New records will not overwrite it.',true)}
  loadLearningState();
