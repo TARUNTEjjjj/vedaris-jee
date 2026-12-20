@@ -372,7 +372,7 @@ function buildPhysicsScene(variant, phase) {
   return { buffers: buf, modelRotation: [0, 0, 0] };
 }
 
-function buildChemistryScene(variant, phase) {
+function buildChemistryBuffers(variant) {
   const buf = createSceneBuffers();
   const isBcc = variant === 1;
   const orbital = isBcc ? 'pz' : 'dz2';
@@ -424,7 +424,7 @@ function buildChemistryScene(variant, phase) {
     pushPoint(buf, pt.position, col, 2.5);
   }
 
-  return { buffers: buf, modelRotation: [0, phase * 0.24, 0] };
+  return buf;
 }
 
 function buildMathematicsScene(variant, phase) {
@@ -486,8 +486,12 @@ function buildMathematicsScene(variant, phase) {
   return { buffers: buf, modelRotation: [0, phase * 0.14, 0] };
 }
 
-function buildModeScene(mode, variant, phase) {
-  if (mode === 'chemistry') return buildChemistryScene(variant, phase);
+function buildModeScene(mode, variant, phase, previous) {
+  if (mode === 'chemistry') {
+    // The lattice and probability cloud are static. Only their model matrix rotates.
+    const buffers = previous?.buffers ?? buildChemistryBuffers(variant);
+    return { buffers, modelRotation: [0, phase * 0.24, 0] };
+  }
   if (mode === 'mathematics') return buildMathematicsScene(variant, phase);
   return buildPhysicsScene(variant, phase);
 }
@@ -606,6 +610,7 @@ function createWebGL2Backend(canvas) {
   };
 
   let disposed = false;
+  let uploaded = null;
 
   return {
     kind: 'webgl2',
@@ -626,14 +631,16 @@ function createWebGL2Backend(canvas) {
         gl.uniformMatrix4fv(meshLoc.model, false, modelMat);
         gl.uniform3f(meshLoc.eyePos, eye[0], eye[1], eye[2]);
         gl.bindVertexArray(meshVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, bTriPos);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.triPos), gl.DYNAMIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, bTriNorm);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.triNorm), gl.DYNAMIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, bTriCol);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.triCol), gl.DYNAMIC_DRAW);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bTriIdx);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geom.triIdx), gl.DYNAMIC_DRAW);
+        if (uploaded !== geom) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, bTriPos);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.triPos), gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bTriNorm);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.triNorm), gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bTriCol);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.triCol), gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bTriIdx);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geom.triIdx), gl.DYNAMIC_DRAW);
+        }
         gl.drawElements(gl.TRIANGLES, geom.triIdx.length, gl.UNSIGNED_SHORT, 0);
       }
 
@@ -642,10 +649,12 @@ function createWebGL2Backend(canvas) {
         gl.uniformMatrix4fv(lineLoc.viewProj, false, viewProj);
         gl.uniformMatrix4fv(lineLoc.model, false, modelMat);
         gl.bindVertexArray(lineVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, bLinePos);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.linePos), gl.DYNAMIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, bLineCol);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.lineCol), gl.DYNAMIC_DRAW);
+        if (uploaded !== geom) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, bLinePos);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.linePos), gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bLineCol);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.lineCol), gl.DYNAMIC_DRAW);
+        }
         gl.drawArrays(gl.LINES, 0, geom.linePos.length / 3);
       }
 
@@ -656,15 +665,18 @@ function createWebGL2Backend(canvas) {
         gl.uniformMatrix4fv(pointLoc.model, false, modelMat);
         gl.uniform1f(pointLoc.dpr, dpr);
         gl.bindVertexArray(pointVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, bPtPos);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.ptPos), gl.DYNAMIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, bPtCol);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.ptCol), gl.DYNAMIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, bPtSize);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.ptSize), gl.DYNAMIC_DRAW);
+        if (uploaded !== geom) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, bPtPos);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.ptPos), gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bPtCol);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.ptCol), gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bPtSize);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geom.ptSize), gl.DYNAMIC_DRAW);
+        }
         gl.drawArrays(gl.POINTS, 0, geom.ptPos.length / 3);
         gl.depthMask(true);
       }
+      uploaded = geom;
       gl.bindVertexArray(null);
     },
     dispose() {
@@ -825,12 +837,28 @@ export function mountPCM3D(root, {
     : null;
   let reducedMotion = !!mediaQuery?.matches;
 
-  let backend = canvas ? createWebGL2Backend(canvas) : null;
-  if (!backend && canvas) backend = createCanvas2DBackend(canvas);
-  if (!backend && svgFallback) {
-    canvas?.setAttribute('hidden', '');
-    svgFallback.removeAttribute('hidden');
-    backend = createSVGBackend(svgFallback);
+  const owner = root.ownerDocument;
+  let inView = true;
+  let cachedScene = null;
+  let backend;
+  function useBackend(next) {
+    backend?.dispose();
+    backend = next;
+    // Stage styles set display:block on both layers, overriding the hidden attribute.
+    for (const [layer, active] of [[canvas, next && next.kind !== 'svg'], [svgFallback, next?.kind === 'svg']]) {
+      if (!layer) continue;
+      if (active) layer.removeAttribute('hidden');
+      else layer.setAttribute('hidden', '');
+      if (layer.style) layer.style.display = active ? '' : 'none';
+    }
+  }
+  function fallback() {
+    return svgFallback ? createSVGBackend(svgFallback) : null;
+  }
+  useBackend((canvas && (createWebGL2Backend(canvas) || createCanvas2DBackend(canvas))) || fallback());
+
+  function visible() {
+    return !disposed && backend && inView && !owner?.hidden;
   }
 
   function effectivePaused() {
@@ -882,12 +910,7 @@ export function mountPCM3D(root, {
   }
 
   function drawFrame() {
-    if (disposed || !backend) return;
-    if (backend.isLost() && canvas) {
-      backend.dispose();
-      backend = createCanvas2DBackend(canvas) || (svgFallback ? createSVGBackend(svgFallback) : null);
-      syncAttributes();
-    }
+    if (!visible() || backend.isLost()) return;
 
     const rect = (stage || root).getBoundingClientRect();
     const cssW = Math.max(220, Math.round(stage ? stage.clientWidth || rect.width || 360 : rect.width || 360));
@@ -896,12 +919,16 @@ export function mountPCM3D(root, {
     const width = Math.round(cssW * dpr);
     const height = Math.round(cssH * dpr);
 
-    if (canvas && (canvas.width !== width || canvas.height !== height)) {
+    if (canvas && backend.kind !== 'svg' && (canvas.width !== width || canvas.height !== height)) {
       canvas.width = width;
       canvas.height = height;
     }
 
-    const scene = buildModeScene(mode, variant, phase);
+    const previous = cachedScene?.mode === mode && cachedScene.variant === variant ? cachedScene : null;
+    if (!previous || previous.phase !== phase) {
+      cachedScene = { mode, variant, phase, scene: buildModeScene(mode, variant, phase, previous?.scene) };
+    }
+    const { scene } = cachedScene;
     const eye = orbitCameraEye(camera.yaw, camera.pitch, camera.distance);
     const view = lookAtMatrix4(eye, [0, 0, 0], [0, 1, 0]);
     const proj = perspectiveMatrix4(0.68, width / Math.max(1, height), 0.1, 35);
@@ -914,11 +941,11 @@ export function mountPCM3D(root, {
   }
 
   function scheduleLoop() {
-    if (disposed || rafId || effectivePaused()) return;
+    if (!visible() || rafId || effectivePaused()) return;
     lastTime = performance.now();
     const tick = now => {
       rafId = 0;
-      if (disposed || effectivePaused()) return;
+      if (!visible() || effectivePaused()) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
       lastTime = now;
       phase += dt * 0.85;
@@ -981,38 +1008,38 @@ export function mountPCM3D(root, {
     drawFrame();
   }
 
-  // Pointer drag-to-orbit on the 3D stage
-  let dragging = false;
-  let lastPointer = null;
-
+  // Preserve each finger's latest position when switching between orbit and pinch.
+  const pointers = new Map();
   function onPointerDown(event) {
-    if (event.button !== undefined && event.button !== 0) return;
-    dragging = true;
-    lastPointer = { x: event.clientX, y: event.clientY };
+    if ((event.button !== undefined && event.button !== 0) || pointers.size >= 2) return;
+    pointers.set(event.pointerId, [event.clientX, event.clientY]);
     stage?.classList.add('is-dragging');
     stage?.setPointerCapture?.(event.pointerId);
   }
 
   function onPointerMove(event) {
-    if (!dragging || !lastPointer) return;
-    const dx = event.clientX - lastPointer.x;
-    const dy = event.clientY - lastPointer.y;
-    lastPointer = { x: event.clientX, y: event.clientY };
-    camera.yaw -= dx * 0.0085;
-    camera.pitch = clamp(camera.pitch + dy * 0.0075, -1.35, 1.35);
+    if (!pointers.has(event.pointerId)) return;
+    const [x, y] = pointers.get(event.pointerId);
+    pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    if (pointers.size === 2) {
+      const [, [ox, oy]] = [...pointers].find(([id]) => id !== event.pointerId);
+      const before = Math.hypot(x - ox, y - oy);
+      const after = Math.hypot(event.clientX - ox, event.clientY - oy);
+      if (before > 1 && after > 1) camera.distance = clamp(camera.distance * before / after, 2.5, 8.2);
+    } else {
+      camera.yaw -= (event.clientX - x) * 0.0085;
+      camera.pitch = clamp(camera.pitch + (event.clientY - y) * 0.0075, -1.35, 1.35);
+    }
     drawFrame();
   }
 
   function onPointerUp(event) {
-    if (!dragging) return;
-    dragging = false;
-    lastPointer = null;
-    stage?.classList.remove('is-dragging');
-    stage?.releasePointerCapture?.(event.pointerId);
+    if (pointers.delete(event.pointerId) && !pointers.size) stage?.classList.remove('is-dragging');
   }
 
   function onKeyDown(event) {
     const step = 0.14;
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === 'ArrowLeft') { event.preventDefault(); camera.yaw -= step; drawFrame(); }
     else if (event.key === 'ArrowRight') { event.preventDefault(); camera.yaw += step; drawFrame(); }
     else if (event.key === 'ArrowUp') { event.preventDefault(); camera.pitch = clamp(camera.pitch + step, -1.35, 1.35); drawFrame(); }
@@ -1035,15 +1062,26 @@ export function mountPCM3D(root, {
     }
   }
 
+  function refresh() {
+    if (!visible()) { stopLoop(); return; }
+    drawFrame();
+    scheduleLoop();
+  }
+
   function onContextLost(event) {
     event.preventDefault();
+    // An existing WebGL canvas cannot switch context type. Keep the vector
+    // projection interactive until a new set of GPU resources can be created.
     stopLoop();
-    if (canvas) {
-      backend?.dispose();
-      backend = createCanvas2DBackend(canvas) || (svgFallback ? createSVGBackend(svgFallback) : null);
-      syncAttributes();
-      drawFrame();
-    }
+    useBackend(fallback());
+    syncAttributes();
+    refresh();
+  }
+
+  function onContextRestored() {
+    useBackend(createWebGL2Backend(canvas) || fallback());
+    syncAttributes();
+    refresh();
   }
 
   const onClick = event => {
@@ -1071,14 +1109,17 @@ export function mountPCM3D(root, {
   stage?.addEventListener('pointermove', onPointerMove);
   stage?.addEventListener('pointerup', onPointerUp);
   stage?.addEventListener('pointercancel', onPointerUp);
+  stage?.addEventListener('lostpointercapture', onPointerUp);
   stage?.addEventListener('keydown', onKeyDown);
   canvas?.addEventListener('webglcontextlost', onContextLost);
+  canvas?.addEventListener('webglcontextrestored', onContextRestored);
+  owner?.addEventListener('visibilitychange', refresh);
   mediaQuery?.addEventListener?.('change', onMediaChange);
 
   let resizeRaf = 0;
   const resizeObserver = typeof ResizeObserver === 'function' && stage
     ? new ResizeObserver(() => {
-        if (resizeRaf || disposed) return;
+        if (resizeRaf || !visible()) return;
         resizeRaf = requestAnimationFrame(() => {
           resizeRaf = 0;
           if (!disposed) drawFrame();
@@ -1086,6 +1127,13 @@ export function mountPCM3D(root, {
       })
     : null;
   resizeObserver?.observe(stage);
+  const intersection = typeof IntersectionObserver === 'function' && stage
+    ? new IntersectionObserver(entries => {
+        inView = entries.at(-1).isIntersecting;
+        refresh();
+      })
+    : null;
+  intersection?.observe(stage);
 
   syncAttributes();
   drawFrame();
@@ -1100,13 +1148,19 @@ export function mountPCM3D(root, {
       resizeRaf = 0;
     }
     resizeObserver?.disconnect();
+    intersection?.disconnect();
+    pointers.clear();
+    stage?.classList.remove('is-dragging');
     root.removeEventListener('click', onClick);
     stage?.removeEventListener('pointerdown', onPointerDown);
     stage?.removeEventListener('pointermove', onPointerMove);
     stage?.removeEventListener('pointerup', onPointerUp);
     stage?.removeEventListener('pointercancel', onPointerUp);
+    stage?.removeEventListener('lostpointercapture', onPointerUp);
     stage?.removeEventListener('keydown', onKeyDown);
     canvas?.removeEventListener('webglcontextlost', onContextLost);
+    canvas?.removeEventListener('webglcontextrestored', onContextRestored);
+    owner?.removeEventListener('visibilitychange', refresh);
     mediaQuery?.removeEventListener?.('change', onMediaChange);
     backend?.dispose();
   };

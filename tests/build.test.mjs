@@ -111,6 +111,7 @@ function workerHarness({scope = 'https://example.org/app/', version = 'release-a
   const client={id:'window-1',url:scope,postMessage(data,ports){ports[0].postMessage({type:'APP_UPDATE_SAFETY',nonce:data.nonce,safe});}};
   const caches = {
     async open(name) {
+      if (controls.storageUnavailable) throw new Error("storage unavailable");
       if (!stores.has(name)) stores.set(name, new Map());
       const values = stores.get(name);
       return {async match(key) { return values.get(typeof key === 'string' ? key : key.url)?.clone(); }, async put(key, value) { values.set(typeof key === 'string' ? key : key.url, value.clone()); }};
@@ -227,4 +228,36 @@ test('SW does not persist failed navigation fallbacks when its cache has been ev
   const recovered = await worker.request('', {mode: 'navigate'});
   assert.equal(recovered.status, 200);
   assert.equal(worker.stores.get(worker.cacheName).size, 1);
+});
+
+test('simultaneous paper requests share verification, release failures and return independent bodies', async () => {
+  const worker = workerHarness();
+  const path = 'releases/release-a/data/archive.json';
+  const burst = () => Array.from({length: 16}, () => worker.request(path));
+  worker.controls.networkFailure = 'mismatch';
+  const failed = await Promise.allSettled(burst());
+  assert.ok(failed.every(item => item.status === 'rejected' && /digest mismatch/.test(item.reason)));
+  assert.equal(worker.fetches.length, 1);
+  worker.controls.networkFailure = null;
+  const responses = await Promise.all(burst());
+  const bodies = await Promise.all(responses.map(response => response.text()));
+  assert.deepEqual(bodies, Array(16).fill('{"papers":[]}'));
+  assert.equal(worker.fetches.length, 2);
+});
+
+test('storage failure leaves verified online navigation available', async () => {
+  const worker = workerHarness();
+  worker.controls.storageUnavailable = true;
+  const home = () => worker.request('', {mode: 'navigate'});
+  assert.equal(await (await home()).text(), '<html>release A</html>');
+  worker.controls.networkFailure = 'mismatch';
+  assert.equal((await home()).status, 503);
+});
+
+test('failed install stops before scheduling another batch and removes partial data', async () => {
+  const contents = new Map(Array.from({length: 20}, (_, i) => ['releases/release-a/paper-' + i, String(i)]));
+  const worker = workerHarness({contents, networkFailure: '404'});
+  await assert.rejects(worker.lifecycle('install'), /unavailable/);
+  assert.equal(worker.fetches.length, 6);
+  assert.equal(worker.stores.has(worker.cacheName), false);
 });

@@ -336,6 +336,23 @@ test('mountPCM3D respects prefers-reduced-motion static framing, fallback render
     assert.equal(rafScheduled, 0);
     assert.notEqual(svgFallback.innerHTML, beforeSvg);
 
+    const pointer = (type, pointerId, clientX) =>
+      stage.dispatch(type, { pointerId, clientX, clientY: 50, button: 0 });
+    const initialFrame = svgFallback.innerHTML;
+    stage.dispatch('keydown', { key: '+', ctrlKey: true, preventDefault: () => assert.fail('browser shortcut') });
+    assert.equal(svgFallback.innerHTML, initialFrame);
+    pointer('pointerdown', 1, 20);
+    pointer('pointerdown', 2, 120);
+    pointer('pointermove', 2, 170);
+    const pinchedFrame = svgFallback.innerHTML;
+    assert.notEqual(pinchedFrame, initialFrame);
+    pointer('lostpointercapture', 2, 170);
+    pointer('pointermove', 2, 140);
+    assert.equal(svgFallback.innerHTML, pinchedFrame);
+    pointer('pointermove', 1, 40);
+    assert.notEqual(svgFallback.innerHTML, pinchedFrame, 'one finger resumes orbit immediately');
+    pointer('pointerup', 1, 40);
+
     // Switching mode updates geometry & metadata cleanly
     listeners.get('click')({ target: { closest: sel => sel === '[data-pcm-mode]' ? modeBtns[1] : null } });
     assert.equal(root.dataset.mode, 'chemistry');
@@ -362,4 +379,68 @@ test('mountPCM3D respects prefers-reduced-motion static framing, fallback render
     globalThis.requestAnimationFrame = prevRaf;
     globalThis.cancelAnimationFrame = prevCancel;
   }
+});
+
+test('chemistry reuses GPU geometry while visible, switches layers on loss, and restores the chosen variant', t => {
+  const layer = () => Object.assign(new EventTarget(), {
+    style: {}, classList: { add() {}, remove() {} }, setAttribute() {}, removeAttribute() {},
+    getBoundingClientRect: () => ({ width: 420, height: 280 }),
+  });
+  let uploads = 0, rendered = 0;
+  const gl = new Proxy({
+    getShaderParameter: () => true, getProgramParameter: () => true, isContextLost: () => false,
+    bufferData: () => { uploads++; }, drawElements: () => { rendered++; },
+  }, { get: (target, key) => target[key] ?? (() => {}) });
+  const canvas = Object.assign(layer(), { getContext: type => type === 'webgl2' ? gl : null });
+  const stage = layer(), svg = layer();
+  const nodes = { '.pcm-canvas': canvas, '.pcm-stage-frame': stage, '.pcm-fallback-svg': svg };
+  const root = Object.assign(layer(), {
+    ownerDocument: new EventTarget(), dataset: {},
+    querySelector: selector => nodes[selector] ?? null, querySelectorAll: () => [],
+  });
+  let frame = 0;
+  const frames = new Map();
+  const originalRequest = globalThis.requestAnimationFrame, originalCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = fn => { frames.set(++frame, fn); return frame; };
+  globalThis.cancelAnimationFrame = id => frames.delete(id);
+  t.after(() => {
+    globalThis.requestAnimationFrame = originalRequest;
+    globalThis.cancelAnimationFrame = originalCancel;
+  });
+  const dispose = mountPCM3D(root, { initialMode: 'chemistry', initialVariant: 1 });
+  assert.equal(root.dataset.renderer, 'webgl2');
+  const first = uploads;
+  assert.ok(first > 0);
+  for (let i = 0; i < 3; i++) {
+    const [[id, fn]] = frames;
+    frames.delete(id);
+    fn(performance.now() + i * 25);
+  }
+  assert.equal(rendered, 4);
+  assert.equal(uploads, first);
+  root.ownerDocument.hidden = true;
+  root.ownerDocument.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(frames.size, 0);
+  root.ownerDocument.hidden = false;
+  root.ownerDocument.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(frames.size, 1);
+
+  const lost = new Event('webglcontextlost', { cancelable: true });
+  canvas.dispatchEvent(lost);
+  assert.ok(lost.defaultPrevented);
+  assert.equal(root.dataset.renderer, 'svg');
+  assert.equal(canvas.style.display, 'none');
+  assert.equal(svg.style.display, '');
+  assert.match(svg.innerHTML, /<circle /);
+  canvas.dispatchEvent(new Event('webglcontextrestored'));
+  assert.equal(uploads, first * 2);
+  assert.equal(root.dataset.variant, '1');
+  assert.equal(root.dataset.renderer, 'webgl2');
+  assert.equal(canvas.style.display, '');
+  assert.equal(svg.style.display, 'none');
+  assert.equal(frames.size, 1);
+  dispose();
+  assert.equal(frames.size, 0);
+  canvas.dispatchEvent(new Event('webglcontextrestored'));
+  assert.equal(uploads, first * 2, 'unmounted labs do not rebuild a context');
 });

@@ -52,7 +52,6 @@ let studioResult = null;
 let archiveLimit = 30;
 let timerHandle;
 let writer = {mode:'memory',release(){}};
-let readerRefresh;
 const subjectTitle = id => SUBJECTS.find(s => s.id === id)?.title || (id === 'all' ? 'All subjects' : id);
 const chapterTitle = id => CHAPTERS.find(c => c.id === id)?.title || id;
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -352,21 +351,58 @@ function loadLearningState(){
  unresolved=readLocal('unresolved',emptyUnresolved(),v=>!!restoreUnresolved(v));
  revisionPlan=restoreRevisionPlan(readLocal('revision-plan',emptyRevisionPlan(),v=>!!restoreRevisionPlan(v)))||emptyRevisionPlan();
 }
-async function init() {
- window.addEventListener('storage',event=>{
-  if(writer.mode!=='reader'||!event.key?.startsWith('vedaris.'))return;
-  if(event.key===key('pyq-workspace')){if(contentBank){loadHistoricalState();disposePYQ?.updateWorkspace?.(historicalWorkspace);}return;}
-  if(event.key===key('session')&&!['practice','overview','tests'].includes(route())){try{session=event.newValue?restoreSession(event.newValue):null;}catch{}return;}
-  clearTimeout(readerRefresh);readerRefresh=setTimeout(()=>{
-    try{const raw=localStorage.getItem(key('session'));session=raw?restoreSession(raw):null;const saved=localStorage.getItem(key('progress'));progress=saved?importProgress(saved,emptyProgress()):emptyProgress();}catch{notify('Saved work changed in another tab but could not be read. Reload to retry.',true);}
-    loadLearningState();
-    bookmarks=readLocal('bookmarks',[],v=>Array.isArray(v)&&v.length<=500);
-    paperNotes=readLocal('paper-notes',{},validPaperNotes);
-    if(route()!=='pyq')render();
+function loadBookmarks(){
+ return readLocal('bookmarks',[],value=>Array.isArray(value)&&value.length<=500&&value.every(b=>{try{generate(b.templateId,b.seed);return true}catch{return false}}));
+}
+function watchSavedWork(){
+ let timer;
+ const readSession=()=>{
+  // A queued storage event can be older than the latest committed answer.
+  const raw=localStorage.getItem(key('session'));
+  session=raw?restoreSession(raw):null;
+ };
+ const refresh=(changed=null)=>{
+  if(writer.mode!=='reader')return;
+  if(changed===null||changed===key('pyq-workspace')){
+   if(contentBank){loadHistoricalState();disposePYQ?.updateWorkspace?.(historicalWorkspace);}
+   if(changed!==null)return;
+  }
+  if(changed===key('session')&&!['practice','overview','tests'].includes(route())){
+   try{readSession();}catch{notify('Saved practice could not be read. Reload to retry.',true);}
+   return;
+  }
+  clearTimeout(timer);
+  timer=setTimeout(()=>{
+   if(writer.mode!=='reader')return;
+   try{
+    readSession();
+    const saved=localStorage.getItem(key('progress'));
+    progress=saved?importProgress(saved,emptyProgress()):emptyProgress();
+   }catch{notify('Saved work changed in another tab but could not be read. Reload to retry.',true);}
+   loadLearningState();
+   bookmarks=loadBookmarks();
+   paperNotes=readLocal('paper-notes',{},validPaperNotes);
+   if(route()!=='pyq')render();
   },100);
- });
+ };
+ const storage=event=>{
+  if(event.key!==null&&!event.key?.startsWith('vedaris.'))return;
+  try{if(event.storageArea&&event.storageArea!==localStorage)return;}catch{return;}
+  refresh(event.key);
+ };
+ const visible=()=>{if(!document.hidden)refresh();};
+ window.addEventListener('storage',storage);
+ document.addEventListener('visibilitychange',visible);
+ return ()=>{
+  clearTimeout(timer);
+  window.removeEventListener('storage',storage);
+  document.removeEventListener('visibilitychange',visible);
+ };
+}
+async function init() {
+ let stopWatching;
  let unloaded=false;
- const releaseOnHide=()=>{unloaded=true;disposePYQ?.();disposePYQ=null;disposeDashboard?.();disposeDashboard=null;flushTime();trackingActive=false;writer.release();};
+ const releaseOnHide=()=>{unloaded=true;stopWatching?.();disposePYQ?.();disposePYQ=null;disposeDashboard?.();disposeDashboard=null;flushTime();trackingActive=false;writer.release();};
  window.addEventListener('pagehide',releaseOnHide);
  const writerOpts={onModeChange:()=>{if(document.readyState!=='loading')queueMicrotask(updateWriterUI)}};
  writer=await acquireWorkspaceWriter(writerOpts);
@@ -385,8 +421,9 @@ async function init() {
  try {const raw=localStorage.getItem(key('session'));if(raw){session=restoreSession(raw);if(!session){blocked.add('session');notify('The saved session could not be restored. It has been preserved. Start a new session in a different browser profile or clear that saved entry after backing it up.',true)}}}catch{saveFailed=true;notify('Browser storage is unavailable. Work in this tab may not persist.',true)}
  try {const raw=localStorage.getItem(key('progress'));if(raw)progress=importProgress(raw,emptyProgress());}catch{blocked.add('progress');notify('Saved progress could not be validated and has been preserved. New records will not overwrite it.',true)}
  loadLearningState();
- bookmarks=readLocal('bookmarks',[],value=>Array.isArray(value)&&value.length<=500&&value.every(b=>{try{generate(b.templateId,b.seed);return true}catch{return false}}));
+ bookmarks=loadBookmarks();
  paperNotes=readLocal('paper-notes',{},validPaperNotes);
+ if(writer.mode==='reader')stopWatching=watchSavedWork();
  if(session?.finishedAt&&writer.mode!=='reader'){persistSession();recordCompleted();}
  render();window.addEventListener('hashchange',()=>{archiveLimit=30;render();window.scrollTo(0,0)});
  window.appUpdateCanReload=()=>canApplyAppUpdate({ready:true,writerMode:writer.mode,blockedCount:blocked.size,saveFailed,session,historicalWorkspace,historicalMemory,route:route()});

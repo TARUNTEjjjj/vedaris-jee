@@ -48,8 +48,11 @@ self.addEventListener('install', event => event.waitUntil((async () => {
   try {
     // Only the application shell is mandatory offline. Paper data and figures
     // are verified and cached when used, so corpus growth cannot bloat install.
-    const responses = await Promise.all(PRECACHE.map(async url => [url, await verifiedFetch(url)]));
-    await Promise.all(responses.map(([url, response]) => cache.put(url, response)));
+    // Bound concurrent downloads and decoded responses retained during install.
+    for (let offset = 0; offset < PRECACHE.length; offset += 6) {
+      const batch = PRECACHE.slice(offset, offset + 6);
+      await Promise.all(batch.map(async url => cache.put(url, await verifiedFetch(url))));
+    }
   } catch (error) { await caches.delete(CACHE); throw error; }
 })()));
 self.addEventListener('activate', event => event.waitUntil((async () => {
@@ -57,14 +60,29 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
   const older = keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE);
   await Promise.all(older.slice(0,-1).map(key => caches.delete(key)));
 })()));
-async function releaseAsset(url) {
-  const cache = await caches.open(CACHE);
-  const cached = await cache.match(url);
-  if (cached) return cached;
+// Requests for one verified file can overlap across several study tabs. Keep
+// only outstanding reads, including the cache lookup, and give each tab a body.
+const pending = new Map();
+async function readAsset(url) {
+  let cache;
+  try {
+    cache = await caches.open(CACHE);
+    const cached = await cache.match(url);
+    if (cached) return cached;
+  } catch { /* Storage can be unavailable even with a working network. */ }
   const response = await verifiedFetch(url);
-  // A full browser cache must not prevent an online study session.
-  try { await cache.put(url, response.clone()); } catch {}
+  if (cache) {
+    try { await cache.put(url, response.clone()); } catch {}
+  }
   return response;
+}
+async function releaseAsset(url) {
+  let task = pending.get(url);
+  if (!task) {
+    task = readAsset(url).finally(() => pending.delete(url));
+    pending.set(url, task);
+  }
+  return (await task).clone();
 }
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;

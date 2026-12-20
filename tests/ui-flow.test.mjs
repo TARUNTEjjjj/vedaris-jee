@@ -117,3 +117,55 @@ test('report revision notes respect failed saves, memory mode and read-only tabs
   assert.equal(c.context.location.hash,mode==='memory'?'mistakes':'#practice');
  }
 });
+
+function readerTab(hash='#overview'){
+ const c=controller(hash), timers=new Set();
+ const browser=new EventTarget(), document=Object.assign(new EventTarget(),c.context.document);
+ Object.assign(c.context,{window:browser,document,setTimeout:callback=>{timers.add(callback);return callback;},clearTimeout:callback=>timers.delete(callback)});
+ c.context.localStorage.getItem=name=>c.stored.get(name)??null;
+ c.run("writer={mode:'reader'};globalThis.renders=0;render=()=>renders++;globalThis.stopWatching=watchSavedWork()");
+ return {
+  ...c,
+  change(key,extra={}){browser.dispatchEvent(Object.assign(new Event('storage'),{key,storageArea:c.context.localStorage,...extra}));},
+  visible(){document.dispatchEvent(new Event('visibilitychange'));},
+  flush(){for(const timer of timers){timers.delete(timer);timer();}},
+ };
+}
+
+test('readers reconcile missed changes and full storage clears and stop on page exit',()=>{
+ const c=readerTab();
+ c.stored.set('vedaris.goal.v1','20');
+ c.change(null,{storageArea:{}});
+ c.change('unrelated');
+ c.flush();
+ assert.equal(c.context.renders,0);
+ c.visible();
+ c.change('vedaris.goal.v1');
+ c.flush();
+ assert.equal(c.run('dailyGoal'),20);
+ assert.equal(c.context.renders,1);
+ c.stored.clear();
+ c.change(null);
+ c.flush();
+ assert.equal(c.run('dailyGoal'),10);
+ assert.equal(c.context.renders,2);
+ c.change(null);
+ c.run('stopWatching()');
+ c.visible();
+ c.change(null);
+ c.flush();
+ assert.equal(c.context.renders,2);
+ assert.equal(c.stored.size,0);
+});
+
+test('a delayed session event cannot restore a stale attempt in a reader tab',()=>{
+ const c=readerTab('#analysis');
+ const older=sessions.createSession({seed:12,count:3});
+ const latest=sessions.createSession({seed:14,count:3});
+ c.stored.set('vedaris.session.v1',JSON.stringify(latest));
+ c.change('vedaris.session.v1',{newValue:JSON.stringify(older)});
+ assert.equal(c.run('session.id'),latest.id);
+ c.stored.clear();
+ c.change('vedaris.session.v1',{newValue:JSON.stringify(latest)});
+ assert.equal(c.run('session'),null);
+});
