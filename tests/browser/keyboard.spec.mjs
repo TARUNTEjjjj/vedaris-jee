@@ -28,15 +28,32 @@ test('PYQ setup, answering, flagging, submit confirmation and review by keyboard
   await expect(page.getByRole('combobox', {name: 'Subject'})).toHaveValue('chemistry');
   await expect(page.getByRole('combobox', {name: 'Subject'})).toBeFocused();
   await expect(page.locator('.pyq-bank-list article').first()).toContainText('Chemistry');
+  const matchCount = page.locator('.pyq-hub-grid .pyq-pill').first();
+  const subjectMatches = await matchCount.innerText();
+  await expect(page.getByRole('combobox', {name: 'Subject'})).toHaveAccessibleDescription(subjectMatches);
+  const chapter = page.getByRole('combobox', {name: 'Chapter'});
+  await tabTo(page, chapter);
+  await expect(matchCount).toHaveAttribute('role', 'status');
+  await page.keyboard.type('Mole');
+  await expect(chapter).toBeFocused();
+  await expect(chapter).toHaveValue('chem-mole');
+  await expect(matchCount).not.toHaveText(subjectMatches);
+  await expect(chapter).toHaveAccessibleDescription(await matchCount.innerText());
 
   // A complete paper: instructions, then begin.
   await tabTo(page, paperEntry(page, 2023, 1).getByRole('button', {name: 'Read instructions →'}));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', {level: 1, name: '2023 · JEE Advanced Paper 1'})).toBeVisible();
+  await expect(page.locator('.pyq-page h1')).toBeFocused();
   await tabTo(page, page.getByRole('button', {name: 'Begin full paper →'}));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', {level: 1, name: '2023 · Paper 1'})).toBeVisible();
   await expect(page.locator('.pyq-question-meta')).toContainText('1 / 51');
+  const questionHeading = page.locator('.pyq-question-meta').and(page.getByRole('heading', {level: 2}));
+  await expect(questionHeading).toHaveAttribute('tabindex', '-1');
+  await expect(questionHeading).toBeFocused();
+  await expect(questionHeading).toHaveAccessibleName(/Mathematics/);
+  await expect(questionHeading).toHaveAccessibleDescription(/correct.*incorrect.*blank/);
 
   // Answer the first question with whichever native control it uses.
   const choice = page.locator('[data-pyq-choice]').first();
@@ -53,16 +70,25 @@ test('PYQ setup, answering, flagging, submit confirmation and review by keyboard
   await tabTo(page, page.getByRole('button', {name: '☆ Flag for review'}));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', {name: '★ Unflag'})).toBeVisible();
+  await expect(page.getByRole('button', {name: '★ Unflag'})).toBeFocused();
   await expect(page.locator('.pyq-palette button').first()).toHaveAttribute('aria-label', /flagged for review/);
 
-  await tabTo(page, page.getByRole('button', {name: 'Save & next →'}));
+  await tabTo(page, page.getByRole('button', {name: 'Save & next →'}), {reverse: true});
   await page.keyboard.press('Enter');
   await expect(page.locator('.pyq-question-meta')).toContainText('2 / 51');
+  await expect(questionHeading).toBeFocused();
 
   await tabTo(page, page.locator('.pyq-palette button').nth(4));
   await page.keyboard.press('Enter');
   await expect(page.locator('.pyq-question-meta')).toContainText('5 / 51');
+  await expect(questionHeading).toBeFocused();
   await expect(page.locator('.pyq-palette button').nth(4)).toHaveAttribute('aria-current', 'true');
+  const physics = page.getByRole('navigation', {name: 'Jump to subject'}).getByRole('button', {name: 'Physics'});
+  await tabTo(page, physics, {reverse: true});
+  await page.keyboard.press('Enter');
+  await expect(questionHeading).toBeFocused();
+  await expect(questionHeading).toHaveAccessibleName(/Physics/);
+  await expect(questionHeading).toHaveAccessibleDescription(/correct.*incorrect.*blank/);
 
   // Submission confirmation moves focus into the confirmation and can be dismissed.
   await tabTo(page, page.getByRole('button', {name: 'Submit attempt →'}));
@@ -70,10 +96,12 @@ test('PYQ setup, answering, flagging, submit confirmation and review by keyboard
   const confirmRegion = page.getByRole('region', {name: 'Confirm submission'});
   await expect(confirmRegion).toBeVisible();
   await expect(page.getByRole('button', {name: 'Submit & see report'}), await focused(page)).toBeFocused();
+  await expect(page.getByRole('button', {name: 'Submit & see report'})).toHaveAccessibleDescription(/1 answered.*50 unanswered.*1 flagged.*Submission ends the attempt/);
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', {name: 'Keep working'})).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(confirmRegion).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Submit attempt →'})).toBeFocused();
 
   await tabTo(page, page.getByRole('button', {name: 'Submit attempt →'}), {reverse: true});
   await page.keyboard.press('Enter');
@@ -83,10 +111,12 @@ test('PYQ setup, answering, flagging, submit confirmation and review by keyboard
   // Finished report and review.
   await expect(page.getByText('YOUR COMPLETED PYQ ATTEMPT')).toBeVisible();
   await expect(page.getByRole('heading', {level: 1, name: '2023 · Paper 1'})).toBeVisible();
+  await expect(page.locator('.pyq-page h1')).toBeFocused();
   const flagged = page.getByRole('group', {name: 'Filter review questions'}).getByRole('button', {name: /Flagged/});
   await tabTo(page, flagged);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('group', {name: 'Filter review questions'}).getByRole('button', {name: /Flagged/})).toHaveAttribute('aria-pressed', 'true');
+  await expect(flagged).toBeFocused();
   await expect(page.locator('.pyq-review')).toHaveCount(1);
   await tabTo(page, page.locator('.pyq-review summary').first());
   await page.keyboard.press('Enter');
@@ -137,6 +167,7 @@ test('PYQ backup export and restore are keyboard operable', async ({page, origin
   await page.getByRole('button', {name: 'Submit attempt →'}).click();
   await page.getByRole('button', {name: 'Submit & see report'}).click();
   await page.getByRole('button', {name: '← Bank & history'}).click();
+  await expect(page.locator('.pyq-page h1')).toBeFocused();
   await expect(page.locator('.pyq-history [data-pyq-action="history"]')).toHaveCount(1);
 
   await tabTo(page, page.getByRole('button', {name: 'Export backup ↓'}));
@@ -160,15 +191,24 @@ test('PYQ backup export and restore are keyboard operable', async ({page, origin
   const chooser = await chooserPromise;
   await chooser.setFiles(backupPath);
   await expect(fresh.getByText('PYQ backup restored. Scores are recalculated from the reviewed answer keys.')).toBeVisible();
+  await expect(fresh.locator('[data-pyq-notice]')).toBeFocused();
   await expect(fresh.locator('.pyq-history [data-pyq-action="history"]')).toHaveCount(1);
 
-  // Replacing existing work asks first; dismissing keeps the current data.
-  fresh.once('dialog', dialog => dialog.dismiss());
-  await tabTo(fresh, fresh.getByLabel('Restore backup ↑'));
-  const again = fresh.waitForEvent('filechooser');
-  await fresh.keyboard.press('Space');
-  await (await again).setFiles(backupPath);
-  await expect(fresh.locator('.pyq-history [data-pyq-action="history"]')).toHaveCount(1);
+  // The same file must still trigger a new prompt after the first cancellation.
+  const prompts = [];
+  fresh.on('dialog', async dialog => {
+    prompts.push(dialog.message());
+    await dialog.dismiss();
+  });
+  for (const expected of [1, 2]) {
+    await tabTo(fresh, restore);
+    const again = fresh.waitForEvent('filechooser');
+    await fresh.keyboard.press('Space');
+    await (await again).setFiles(backupPath);
+    await expect.poll(() => prompts.length).toBe(expected);
+    expect(prompts.at(-1)).toMatch(/Replace .*PYQ attempt and saved reports/);
+    await expect(fresh.locator('.pyq-history [data-pyq-action="history"]')).toHaveCount(1);
+  }
   await other.close();
   expect(pageErrors).toEqual([]);
 });

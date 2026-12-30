@@ -18,10 +18,12 @@ async function answerCurrent(page, value = '2') {
   return page.getByLabel('Your numerical answer');
 }
 
-test('a used paper and its figures work offline after reload', async ({page, context, origin, server}, testInfo) => {
+test('a paper opened on the first visit and its viewed figures work after the first reload offline', async ({page, context, origin, server}, testInfo) => {
   await page.goto(`${origin}/`);
+  await page.evaluate(() => { window.__originalVisit = true; });
   await waitForServiceWorker(page);
   await openPYQ(page, origin);
+  expect(await page.evaluate(() => window.__originalVisit)).toBe(true);
   await startPaper(page, 2023, 1);
   await answerCurrent(page);
   await physics(page).click();
@@ -44,7 +46,9 @@ test('a used paper and its figures work offline after reload', async ({page, con
   // A figure that was never displayed online is explicitly unavailable, not broken.
   await page.locator('.pyq-palette button').nth(18).click();
   await expect(meta(page)).toContainText('19 / 51');
-  await expect(page.locator('.pyq-question .pyq-figure.is-unavailable [role="status"]').first()).toBeVisible();
+  const missing = page.locator('.pyq-question .pyq-figure.is-unavailable [role="status"]').first();
+  await expect(missing).toBeVisible();
+  await expect(missing).toContainText('This figure could not be loaded.');
 
   // Answers keep saving offline.
   await page.locator('.pyq-palette button').nth(1).click();
@@ -53,6 +57,52 @@ test('a used paper and its figures work offline after reload', async ({page, con
   await recordEvidence(testInfo, 'offline-cached', {figure: src, offlineReload: 'pass'});
   await goOnline(context, server);
 });
+
+for (const slowImage of [false, true]) {
+  test(`direct paper visit saves a figure that loads ${slowImage ? 'after' : 'before'} first activation`, async ({page, context, origin, server}) => {
+    // Hold only registration so the initial paper and image arrive from the
+    // network. Release the real worker after answering, without a page reload.
+    await page.addInitScript(() => {
+      const sw = navigator.serviceWorker, register = sw.register.bind(sw);
+      const delay = new Promise(resolve => { window.__allowInstall = resolve; });
+      sw.register = async (...args) => { await delay; return register(...args); };
+    });
+    await openPYQ(page, origin);
+    await startPaper(page, 2023, 1);
+    await answerCurrent(page);
+    const resume = slowImage ? server.pauseFigures() : null;
+    const figure = page.locator('.pyq-question .pyq-figure img').first();
+    let src;
+    try {
+      await physics(page).click();
+      await figure.scrollIntoViewIfNeeded();
+      src = await figure.getAttribute('src');
+      await expect.poll(() => server.requests.includes(new URL(src).pathname)).toBe(true);
+      if (slowImage) expect(await figure.evaluate(img => img.complete)).toBe(false);
+      else await expect.poll(() => figure.evaluate(img => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(false);
+      await page.evaluate(() => window.__allowInstall());
+      await waitForServiceWorker(page);
+    } finally {
+      resume?.();
+    }
+    await expect.poll(() => page.evaluate(async url => !!(await caches.match(url)), src)).toBe(true);
+    await expect.poll(() => page.evaluate(async () => {
+      const release = document.querySelector('script[type="module"][src*="releases/"]').src;
+      const base = new URL('../data/content/', release);
+      const {bundles} = await fetch(new URL('catalog.json', base)).then(r => r.json());
+      return (await Promise.all(bundles.map(b => caches.match(new URL('../' + b.path, release))))).every(Boolean);
+    })).toBe(true);
+    await goOffline(context, server);
+    await page.reload();
+    await openPYQ(page, origin);
+    await page.getByRole('button', {name: 'Resume session →'}).click();
+    await expect(meta(page)).toContainText('18 / 51');
+    await expect(page.locator('.pyq-palette button').first()).toHaveAttribute('aria-label', /, answered/);
+    await expect.poll(() => figure.evaluate(img => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+    await goOnline(context, server);
+  });
+}
 
 test('an uncached paper offline shows an explicit, recoverable state', async ({page, context, origin, server}) => {
   await page.goto(`${origin}/`);

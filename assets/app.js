@@ -399,6 +399,53 @@ function watchSavedWork(){
   document.removeEventListener('visibilitychange',visible);
  };
 }
+// On a direct visit to #pyq the bank can finish loading before the first
+// service worker takes control. Re-request those immutable files through the
+// worker so its ordinary per-release verification and caching rules still apply.
+function registerOfflineWorker() {
+ const sw = navigator.serviceWorker;
+ const figures = new Set();
+ const figureRoot = new URL('./content/', import.meta.url).href;
+ function rememberFigure(event) {
+  const image = event.target;
+  if (image instanceof HTMLImageElement && image.currentSrc.startsWith(figureRoot)) figures.add(image.currentSrc);
+ }
+ function stopTracking() {
+  document.removeEventListener('load', rememberFigure, true);
+  sw.removeEventListener('controllerchange', cacheInitialVisit);
+ }
+ async function cacheAsset(url) {
+  const response = await fetch(url, {signal: AbortSignal.timeout(20000), redirect: 'error'});
+  await response.body?.cancel();
+ }
+ async function cacheInitialVisit() {
+  if (!sw.controller) return;
+  stopTracking();
+  if (!contentLoading || !contentManifest) return;
+  // The catalog alone is part of the shell. Do not download unopened papers
+  // or figures simply because someone has visited the dashboard.
+  const urls = contentManifest.bundles.map(bundle => new URL('../' + bundle.path, import.meta.url).href);
+  // Some image requests can straddle activation. Replay only once an image
+  // actually loads so lazy figures that were never viewed stay uncached.
+  for (const image of document.querySelectorAll('.pyq-figure img')) {
+   if (!image.src.startsWith(figureRoot)) continue;
+   if (image.complete && image.naturalWidth) figures.add(image.src);
+   else if (!image.complete) image.addEventListener('load', () => {
+    if (image.currentSrc.startsWith(figureRoot)) cacheAsset(image.currentSrc).catch(() => {});
+   }, {once: true});
+  }
+  urls.push(...figures);
+  for (let offset = 0; offset < urls.length; offset += 4) {
+   await Promise.allSettled(urls.slice(offset, offset + 4).map(cacheAsset));
+  }
+ }
+ if (!sw.controller) {
+  document.addEventListener('load', rememberFigure, true);
+  sw.addEventListener('controllerchange', cacheInitialVisit);
+ }
+ sw.register('sw.js', {updateViaCache: 'none'}).catch(stopTracking);
+}
+
 async function init() {
  let stopWatching;
  let unloaded=false;
@@ -428,7 +475,7 @@ async function init() {
  render();window.addEventListener('hashchange',()=>{archiveLimit=30;render();window.scrollTo(0,0)});
  window.appUpdateCanReload=()=>canApplyAppUpdate({ready:true,writerMode:writer.mode,blockedCount:blocked.size,saveFailed,session,historicalWorkspace,historicalMemory,route:route()});
  timerHandle=setInterval(()=>{flushTime();if(writer.mode!=='reader'&&session&&!session.finishedAt&&session.deadline){if(remainingMs(session)<=0){session=finishSession(session);persistSession();recordCompleted();if(route()==='practice')showReport();else notify('Your practice timer finished. Your saved answers are ready for review.')}else if($('#session-timer'))$('#session-timer').textContent=timerLabel()}if(route()==='practice'&&!!$('#response-area')&&session?.finishedAt&&!$('#report-questions'))showReport();if(route()==='paper'){const id=decodeURIComponent(location.hash.split('?')[0].slice('#paper/'.length));if($('#paper-clock'))$('#paper-clock').textContent=paperClock(paperNotes[id]?.deadline)}},1000);
- if('serviceWorker' in navigator && !['localhost','127.0.0.1'].includes(location.hostname))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
+ if('serviceWorker' in navigator && !['localhost','127.0.0.1'].includes(location.hostname))registerOfflineWorker();
 }
 $('.skip-link').addEventListener('click',event=>{event.preventDefault();main.focus();main.scrollIntoView();});
 init();

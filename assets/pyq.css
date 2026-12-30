@@ -7,3 +7,16 @@
 .pyq-figure.is-unavailable img{display:none}.pyq-figure.is-unavailable .pyq-asset-missing{margin-bottom:8px}
 .pyq-start-row label.button{position:relative}.pyq-file-input{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);border:0;white-space:nowrap}
 .pyq-start-row label.button:focus-within{outline:3px solid #8b6329;outline-offset:3px}
+
+/* A long MathML expression can exceed the available line even when the
+   surrounding text wraps. Keep scrolling within that equation at high zoom. */
+.pyq-page .katex {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-block: .15em;
+}
+.pyq-page .katex:has(> math[display="block"]) { display: block; }
+.pyq-page [tabindex="-1"]:focus-visible,
+.pyq-page .katex:focus-visible { outline: 3px solid #8b6329; outline-offset: 3px; }

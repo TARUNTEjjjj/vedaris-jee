@@ -94,7 +94,7 @@ test('oversized public assets fail before replacing the last valid build', async
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
-function workerHarness({scope = 'https://example.org/app/', version = 'release-a', networkFailure = null, sourceCode, contents, precache} = {}) {
+function workerHarness({incumbent = null, scope = 'https://example.org/app/', version = 'release-a', networkFailure = null, sourceCode, contents, precache} = {}) {
   const shell = `releases/${version}/`;
   contents ??= new Map([
     [`${shell}index.html`, '<html>release A</html>'],
@@ -120,7 +120,7 @@ function workerHarness({scope = 'https://example.org/app/', version = 'release-a
     async delete(name) { return stores.delete(name); },
   };
   const context = {
-    self: {registration: {scope}, addEventListener(type, callback) {const previous=handlers[type];handlers[type]=event=>{previous?.(event);callback(event);}; }, skipWaiting() { controls.skipWaiting++; }, clients: {claim() { controls.claim++; },async matchAll(){return [client];}}},
+    self: {registration: {scope, active: incumbent}, addEventListener(type, callback) {const previous=handlers[type];handlers[type]=event=>{previous?.(event);callback(event);}; }, skipWaiting() { controls.skipWaiting++; }, clients: {claim() { controls.claim++; },async matchAll(){return [client];}}},
     caches, URL, Request, Response, MessageChannel, setTimeout, clearTimeout, crypto: webcrypto,
     async fetch(request) {
       fetches.push(request);
@@ -177,8 +177,19 @@ test('large paper assets are fetched on demand, verified, then available offline
   assert.equal(worker.stores.get(worker.cacheName).size,2);
 });
 
+test('first install controls the first visit but updates never claim existing tabs, even after cache eviction', async () => {
+  for (const incumbent of [null, {state: 'activated'}]) {
+    const worker = workerHarness({incumbent});
+    await worker.lifecycle('install');
+    assert.equal(worker.controls.claim, 0);
+    await worker.lifecycle('activate');
+    assert.equal(worker.controls.claim, incumbent ? 0 : 1);
+    assert.equal(worker.controls.skipWaiting, 0);
+  }
+});
+
 test('SW verifies an entire release, uses only its own cache and leaves active tabs alone', async () => {
-  const worker = workerHarness();
+  const worker = workerHarness({incumbent: {state: 'activated'}});
   worker.stores.set('another-app', new Map());
   worker.stores.set('resource-library-shell:/resources/:current', new Map());
   worker.stores.set('vedaris-static:https://example.org/other/:old', new Map());

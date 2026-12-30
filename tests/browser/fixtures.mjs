@@ -163,8 +163,8 @@ export async function expectVisibleFocus(page) {
 export async function waitForServiceWorker(page) {
   // waitForFunction treats a returned Promise as truthy, so poll explicitly.
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state ?? null), {timeout: 30_000}).toBe('activated');
-  // The first visit is not controlled (no clients.claim); a reload is.
-  if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload();
+  // A second online navigation would conceal an uncontrolled first visit.
+  // The first install must control this page without interrupting the learner.
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {timeout: 15_000}).toBe(true);
 }
 

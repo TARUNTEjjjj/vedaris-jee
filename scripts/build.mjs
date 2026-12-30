@@ -43,7 +43,11 @@ async function verifiedFetch(url) {
   if (actual !== FILES.get(url)) throw new Error('Release asset digest mismatch: ' + url);
   return response;
 }
+// A new installation has no incumbent. An update must never take control of
+// open attempts, even if an older cache was evicted while the page was open.
+let firstInstall = false;
 self.addEventListener('install', event => event.waitUntil((async () => {
+  firstInstall = self.registration.active === null;
   const cache = await caches.open(CACHE);
   try {
     // Only the application shell is mandatory offline. Paper data and figures
@@ -59,6 +63,8 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
   const keys = await caches.keys();
   const older = keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE);
   await Promise.all(older.slice(0,-1).map(key => caches.delete(key)));
+  // Start caching papers on the original page without a second online visit.
+  if (firstInstall) await self.clients.claim();
 })()));
 // Requests for one verified file can overlap across several study tabs. Keep
 // only outstanding reads, including the cache lookup, and give each tab a body.

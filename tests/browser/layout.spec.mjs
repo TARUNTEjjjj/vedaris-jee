@@ -48,7 +48,8 @@ for (const viewport of VIEWPORTS) {
     // The most demanding screens: a full paper's question with figures and display maths, and a report.
     await openPYQ(page, origin);
     await startPaper(page, 2023, 1);
-    for (const position of [1, 18, 35]) {
+    // Q12 and Q14–17 include inline MathML wider than a 320px viewport.
+    for (const position of [1, 12, 14, 15, 16, 17, 18, 35]) {
       await page.locator('.pyq-palette button').nth(position - 1).click();
       await expect(page.locator('.pyq-question-meta')).toContainText(`${position} / 51`);
       results[`pyq-question-${position}`] = await overflow(page);

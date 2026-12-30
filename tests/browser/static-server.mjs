@@ -31,6 +31,7 @@ export async function startStaticServer({root, host = '127.0.0.1', port = 0} = {
   let base = resolve(root), down = false, headerRules = [];
   const sockets = new Set();
   const requests = [];
+  let figureDelay;
   async function loadHeaders() {
     try { headerRules = parseHeaders(await readFile(join(base, '_headers'), 'utf8')); } catch { headerRules = []; }
   }
@@ -39,6 +40,7 @@ export async function startStaticServer({root, host = '127.0.0.1', port = 0} = {
     if (down) { request.socket.destroy(); return; }
     const url = new URL(request.url, 'http://local');
     requests.push(url.pathname);
+    if (figureDelay && url.pathname.includes('/assets/content/')) await figureDelay;
     let path = decodeURIComponent(url.pathname);
     const headers = {};
     for (const rule of headerRules) if (matches(rule.pattern, path)) for (const [name, value] of rule.headers) headers[name] = value;
@@ -62,6 +64,12 @@ export async function startStaticServer({root, host = '127.0.0.1', port = 0} = {
   return {
     port: address.port,
     requests,
+    /** Hold real figure responses across a worker activation, without request interception. */
+    pauseFigures() {
+      let resume;
+      figureDelay = new Promise(resolve => { resume = resolve; });
+      return () => { figureDelay = null; resume(); };
+    },
     /** Serve another build tree from the same origin, like a new deployment. */
     async setRoot(next) { base = resolve(next); await loadHeaders(); },
     /** Refuse every connection, as if the device lost its network. */

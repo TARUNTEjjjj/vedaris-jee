@@ -78,16 +78,16 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
   const sealed = id => !!state.exam && (state.exam.activeSessionId === id || state.exam.papers.some(p => p?.id === id));
   const listedHistory = () => state.history.filter(s => !sealed(s.id));
   const examSession = id => (state.exams ?? []).flatMap(e => e.papers).concat(state.exam?.papers ?? []).find(p => p?.id === id);
-  function afterCompletion(session) {
+  function afterCompletion(session, focusTarget = null) {
     if (!session.finishedAt) return;
     if (state.exam?.phase === 'break' && state.exam.papers[0]?.id === session.id) {
-      if (['session','hub','instructions'].includes(view)) { view = 'break'; confirmSubmit = false; render(); }
+      if (['session','hub','instructions'].includes(view)) { view = 'break'; confirmSubmit = false; render(focusTarget); }
       return;
     }
     const done = (state.exams ?? []).find(e => e.papers.some(p => p?.id === session.id));
-    if (done && ['session','break'].includes(view)) { examId = done.id; view = 'exam-report'; confirmSubmit = false; render(); return; }
-    if (view === 'session') { reportId = session.id; view = 'report'; confirmSubmit = false; render(); }
-    else if (view === 'hub' || view === 'instructions') render();
+    if (done && ['session','break'].includes(view)) { examId = done.id; view = 'exam-report'; confirmSubmit = false; render(focusTarget); return; }
+    if (view === 'session') { reportId = session.id; view = 'report'; confirmSubmit = false; render(focusTarget); }
+    else if (view === 'hub' || view === 'instructions') render(focusTarget);
   }
   function flushTime() {
     const now = Date.now(), elapsed = view === 'session' && visible ? Math.min(60000, Math.max(0, now - clockAt)) : 0;
@@ -103,25 +103,25 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
       return true;
     } catch (error) { writeNotice(error.message || 'The session could not be updated.'); return false; }
   }
-  function updateSession(fn, rerender = true) {
+  function updateSession(fn, rerender = true, focusTarget = null) {
     if (readOnly || !flushTime() || !state.active || state.active.finishedAt) return false;
     try {
       const next = fn(state.active, Date.now());
       if (!storeSession(next)) return false;
       displayIndex = next.index;
-      if (next.finishedAt) afterCompletion(next); else if (rerender) render();
+      if (next.finishedAt) afterCompletion(next, 'h1'); else if (rerender) render(focusTarget);
       return true;
     } catch (error) { writeNotice(error.message || 'That response could not be saved.'); return false; }
   }
   function changeView(next) {
     flushTime();
-    view = next; confirmSubmit = false; clockAt = Date.now(); render();
+    view = next; confirmSubmit = false; clockAt = Date.now(); render('h1');
   }
   function assetHTML(asset) {
     let url;
     try { url = new URL(/^https:\/\//.test(asset.url) ? asset.url : `../${asset.url}`, import.meta.url).href; }
     catch { return '<span class="pyq-asset-missing">Figure unavailable</span>'; }
-    return `<span class="pyq-figure"><img src="${esc(url)}" alt="${esc(asset.alt)}" loading="lazy" decoding="async"><span class="pyq-figure-caption">${esc(asset.alt)}</span></span>`;
+    return `<span class="pyq-figure"><img src="${esc(url)}" alt="${esc(asset.alt)}" loading="lazy" decoding="async"><span class="pyq-figure-caption" aria-hidden="true">${esc(asset.alt)}</span></span>`;
   }
   function withFigures(html, question, used) {
     return html.replace(/\[(P?FIG_[A-Z0-9_]+)\]/g, (placeholder, id) => {
@@ -146,10 +146,10 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     return solutionOnly ? reasoning : `<div class="pyq-stem pyq-rich">${stem}</div>${lists}${extra}${choices}${numeric}${reasoning}`;
   }
   function header(kicker, title, description, actions = '') {
-    return `<header class="pyq-heading"><div><span class="eyebrow">${esc(kicker)}</span><h1>${esc(title)}</h1><p>${esc(description)}</p></div>${actions ? `<div class="pyq-heading-actions">${actions}</div>` : ''}</header>`;
+    return `<header class="pyq-heading"><div><span class="eyebrow">${esc(kicker)}</span><h1 tabindex="-1">${esc(title)}</h1><p>${esc(description)}</p></div>${actions ? `<div class="pyq-heading-actions">${actions}</div>` : ''}</header>`;
   }
-  function button(action, label, {secondary = false, disabled = false, value = '', small = false} = {}) {
-    return `<button type="button" class="button ${secondary ? 'secondary' : ''} ${small ? 'small' : ''}" data-pyq-action="${action}" ${value ? `data-value="${esc(value)}"` : ''} ${disabled ? 'disabled' : ''}>${label}</button>`;
+  function button(action, label, {secondary = false, disabled = false, value = '', small = false, describedBy = null} = {}) {
+    return `<button type="button" class="button ${secondary ? 'secondary' : ''} ${small ? 'small' : ''}" data-pyq-action="${action}" ${describedBy ? `aria-describedby="${esc(describedBy)}"` : ''} ${value ? `data-value="${esc(value)}"` : ''} ${disabled ? 'disabled' : ''}>${label}</button>`;
   }
   function marking(q) {
     if(q.type==='bonus')return `<span class="pyq-marking">Officially dropped · +${format(q.marking.correct)} awarded to everyone, including blank responses</span>`;
@@ -168,21 +168,33 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     return `<details class="pyq-card"><summary>Year-by-year coverage · Physics, Chemistry and Mathematics</summary><p class="pyq-caption">Counts are questions with worked explanations available for practice. A source link alone does not count. Zero means that subject has not been loaded for that year.</p><div class="pyq-table-scroll"><table><thead><tr><th>Year</th><th>Physics</th><th>Chemistry</th><th>Maths</th><th>Full mocks</th></tr></thead><tbody>${coverage.map(row=>`<tr><th>${row.year}</th><td>${row.physics}</td><td>${row.chemistry}</td><td>${row.mathematics}</td><td>${row.fullPapers}</td></tr>`).join('')}</tbody></table></div></details>`;
   }
   function selectedQuestions() { return registry.filterQuestions(filter); }
-  function hubHTML() {
-    const selected = selectedQuestions(), pages = Math.max(1, Math.ceil(selected.length / 10));
-    page = Math.min(page, pages);
-    const visible = selected.slice((page-1)*10,page*10), complete = papers.filter(p => p.complete);
+  function chapterOptions() {
     const offeredChapters = CHAPTERS.filter(c => (filter.subject === 'all' || c.subject === filter.subject) && all.some(q => q.chapters.includes(c.id)));
+    return `${option('all','All loaded chapters',filter.chapter)}${offeredChapters.map(c => option(c.id,`${c.title}${filter.subject === 'all' ? ` · ${names[c.subject]}` : ''}`,filter.chapter)).join('')}`;
+  }
+  const matchText = selected => `${selected.length} ${selected.length===1?'match':'matches'}`;
+  function selectionSummary(selected) {
+    const count = Math.min(setCount === 'all' ? 500 : Number(setCount), selected.length);
+    return `${count} actual ${count === 1 ? 'question' : 'questions'} · original marking rules`;
+  }
+  function resultsHTML(selected) {
+    const pages = Math.max(1, Math.ceil(selected.length / 10));
+    page = Math.min(page, pages);
+    const visible = selected.slice((page-1)*10,page*10);
+    return `<div class="pyq-set-options"><label>Questions<select data-pyq-set="count">${[['1','1 question'],['5','5 questions'],['10','10 questions'],['all',selected.length>500?'500 from matches':'All matches']].map(([v,l]) => option(v,l,setCount)).join('')}</select></label><label class="pyq-checkbox"><input type="checkbox" data-pyq-set="timed" ${setTimed ? 'checked' : ''}>Timed practice</label><label ${setTimed ? '' : 'hidden'}>Minutes<input data-pyq-set="minutes" type="number" min="1" max="720" value="${esc(setMinutes)}"></label></div>
+      <div class="pyq-start-row">${button('prepare-set','Review set & start →',{disabled:readOnly || !selected.length})}<small>${selected.length ? selectionSummary(selected) : 'No loaded questions match these filters.'}</small></div>
+      <div class="pyq-bank-list">${visible.length ? visible.map(q => `<article><div><span class="pyq-caption">${q.year} · Paper ${q.paper} · ${esc(names[q.subject])}</span><h3>Question ${esc(q.questionNumber)} <span>${esc(types[q.type])}</span></h3><p>${q.chapters.map(c => esc(chapters.get(c)?.title || c)).join(' · ')}</p></div>${button('prepare-one','Practise ↗',{secondary:true,small:true,disabled:readOnly,value:q.id})}</article>`).join('') : '<div class="pyq-empty"><h3>No questions in this selection.</h3><p>Try another chapter, subject or question type. Only questions loaded into this bank appear here.</p></div>'}</div>
+      ${pages > 1 ? `<div class="pyq-pagination">${button('bank-prev','← Previous',{secondary:true,small:true,disabled:page === 1})}<span>Page ${page} of ${pages}</span>${button('bank-next','Next →',{secondary:true,small:true,disabled:page === pages})}</div>` : ''}`;
+  }
+  function hubHTML() {
+    const selected = selectedQuestions(), complete = papers.filter(p => p.complete);
     const active = state.active;
     return `${header('AUTHENTIC EXAM QUESTIONS', 'The PYQ workspace.', 'Practise the questions that appeared in JEE Advanced, with source marking and worked explanations.')}
       <div class="pyq-coverage"><div><strong>${format(all.length)}</strong><span>playable questions</span></div><div><strong>${years.length}</strong><span>exam ${years.length === 1 ? 'year' : 'years'} in this bank</span></div><div><strong>${complete.length}</strong><span>complete ${complete.length === 1 ? 'paper' : 'papers'} ready</span></div><p>This playable bank covers ${years.length ? years.join(', ') : 'no years yet'}. The wider <a href="#archive">paper archive</a> contains source links; those links are not counted as playable questions.</p></div>
       ${coverageHTML()}${state.exam ? examResumeHTML() : active ? `<section class="pyq-resume"><div><span class="eyebrow">SAVED IN PROGRESS</span><h2>${active.mode === 'paper' ? 'Continue your paper.' : 'Continue your question set.'}</h2><p>${active.responses.filter(answered).length} of ${active.questionIds.length} answered${active.deadline ? ` · <span data-pyq-resume-clock>${clock(active.deadline - Date.now())}</span> remaining` : ' · Untimed'}.</p></div>${button('resume','Resume session →')}</section>` : ''}
-      <div class="pyq-hub-grid"><section class="pyq-card"><div class="pyq-section-heading"><div><span class="eyebrow">CHAPTERWISE PRACTICE</span><h2>Build your next set</h2></div><span class="pyq-pill">${selected.length} match</span></div>
-      <div class="pyq-filters"><label>Exam year<select data-pyq-filter="year">${option('','All loaded years',filter.year)}${years.map(y => option(y,y,filter.year)).join('')}</select></label><label>Subject<select data-pyq-filter="subject">${option('all','All subjects',filter.subject)}${SUBJECTS.map(s => option(s.id,s.title,filter.subject)).join('')}</select></label><label>Chapter<select data-pyq-filter="chapter">${option('all','All loaded chapters',filter.chapter)}${offeredChapters.map(c => option(c.id,`${c.title}${filter.subject === 'all' ? ` · ${names[c.subject]}` : ''}`,filter.chapter)).join('')}</select></label><label>Question type<select data-pyq-filter="type">${option('all','All types',filter.type)}${Object.entries(types).filter(([t]) => all.some(q => q.type === t)).map(([t,label]) => option(t,label,filter.type)).join('')}</select></label></div>
-      <div class="pyq-set-options"><label>Questions<select data-pyq-set="count">${[['1','1 question'],['5','5 questions'],['10','10 questions'],['all',selected.length>500?'500 from matches':'All matches']].map(([v,l]) => option(v,l,setCount)).join('')}</select></label><label class="pyq-checkbox"><input type="checkbox" data-pyq-set="timed" ${setTimed ? 'checked' : ''}>Timed practice</label><label ${setTimed ? '' : 'hidden'}>Minutes<input data-pyq-set="minutes" type="number" min="1" max="720" value="${esc(setMinutes)}"></label></div>
-      <div class="pyq-start-row">${button('prepare-set','Review set & start →',{disabled:readOnly || !selected.length})}<small>${selected.length ? `${setCount === 'all' ? Math.min(500,selected.length) : Math.min(Number(setCount),selected.length)} actual questions · original marking rules` : 'No loaded questions match these filters.'}</small></div>
-      <div class="pyq-bank-list">${visible.length ? visible.map(q => `<article><div><span class="pyq-caption">${q.year} · Paper ${q.paper} · ${esc(names[q.subject])}</span><h3>Question ${esc(q.questionNumber)} <span>${esc(types[q.type])}</span></h3><p>${q.chapters.map(c => esc(chapters.get(c)?.title || c)).join(' · ')}</p></div>${button('prepare-one','Practise ↗',{secondary:true,small:true,disabled:readOnly,value:q.id})}</article>`).join('') : '<div class="pyq-empty"><h3>No questions in this selection.</h3><p>Try another chapter, subject or question type. Only questions loaded into this bank appear here.</p></div>'}</div>
-      ${pages > 1 ? `<div class="pyq-pagination">${button('bank-prev','← Previous',{secondary:true,small:true,disabled:page === 1})}<span>Page ${page} of ${pages}</span>${button('bank-next','Next →',{secondary:true,small:true,disabled:page === pages})}</div>` : ''}</section>
+      <div class="pyq-hub-grid"><section class="pyq-card"><div class="pyq-section-heading"><div><span class="eyebrow">CHAPTERWISE PRACTICE</span><h2>Build your next set</h2></div><span class="pyq-pill" id="${uid}-matches" role="status">${matchText(selected)}</span></div>
+      <div class="pyq-filters"><label>Exam year<select aria-describedby="${uid}-matches" data-pyq-filter="year">${option('','All loaded years',filter.year)}${years.map(y => option(y,y,filter.year)).join('')}</select></label><label>Subject<select aria-describedby="${uid}-matches" data-pyq-filter="subject">${option('all','All subjects',filter.subject)}${SUBJECTS.map(s => option(s.id,s.title,filter.subject)).join('')}</select></label><label>Chapter<select aria-describedby="${uid}-matches" data-pyq-filter="chapter">${chapterOptions()}</select></label><label>Question type<select aria-describedby="${uid}-matches" data-pyq-filter="type">${option('all','All types',filter.type)}${Object.entries(types).filter(([t]) => all.some(q => q.type === t)).map(([t,label]) => option(t,label,filter.type)).join('')}</select></label></div>
+      <div data-pyq-results>${resultsHTML(selected)}</div></section>
       <aside class="pyq-hub-aside">${examCardHTML()}<section class="pyq-paper-card"><span class="eyebrow">FULL HISTORICAL MOCKS</span><h2>The whole paper.<br>The original challenge.</h2><p>Complete papers keep their original question order, section rules and duration.</p>${papers.length ? papers.map(p => `<article class="pyq-paper-entry"><div><h3>${p.year} · Paper ${p.paper}</h3><span>${p.complete ? `${p.expectedQuestionCount} questions · ${p.maxMarks} marks · ${p.durationMinutes} minutes` : `${p.loadedQuestionCount} questions loaded · incomplete paper`}</span></div>${p.complete ? button('prepare-paper','Read instructions →',{value:p.paperId,disabled:readOnly}) : `<p class="pyq-caption">${esc(p.reasons.join(' '))}</p>`}</article>`).join('') : '<p>No complete historical mock is loaded yet.</p>'}</section>
       <section class="pyq-card pyq-history"><span class="eyebrow">YOUR LOCAL TEST HISTORY</span><h2>Return to a report</h2><p class="pyq-caption">Latest 20 completed PYQ sessions on this browser.</p>${(state.exams ?? []).map(e => {let r;try {r=examReport(e,registry);}catch{return '';}return `<button type="button" data-pyq-action="exam-history" data-value="${esc(e.id)}"><span><b>${esc(examTitle(e))}</b><small>${esc(date(e.finishedAt))} · ${e.phase === 'complete' ? 'both papers' : 'ended early'}</small></span><strong>${format(r.combined.score)}<small> / ${format(r.combined.maxScore)}</small></strong></button>`;}).join('')}${listedHistory().length ? listedHistory().map(s => {let r;try {r=gradeHistorical(s,registry);}catch{return '';}return `<button type="button" data-pyq-action="history" data-value="${esc(s.id)}"><span><b>${s.mode === 'paper' ? 'Full paper' : 'PYQ practice'}</b><small>${esc(date(s.finishedAt))} · ${s.questionIds.length} questions</small></span><strong>${format(r.score)}<small> / ${format(r.maxScore)}</small></strong></button>`;}).join('') : '<p class="pyq-empty-copy">Finish a paper or chapter set to keep its score and solutions here.</p>'}</section><section class="pyq-card"><h3>Your PYQ backup</h3><p class="pyq-caption">Export your active attempt and last 20 reports before switching devices or clearing browser data.</p><div class="pyq-start-row">${button('export','Export backup ↓',{secondary:true,small:true})}<label class="button secondary small">Restore backup ↑<input data-pyq-import class="pyq-file-input" type="file" accept="application/json,.json" ${readOnly?'disabled':''}></label></div></section></aside></div>`;
   }
@@ -254,7 +266,7 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     const groups = SUBJECTS.map(subject => ({...subject,index:s.questionIds.findIndex(id=>registry.getQuestion(id).subject===subject.id)})).filter(subject=>subject.index>=0);
     const sections = historicalSectionNavigation(s.questionIds.map(id=>registry.getQuestion(id)),q.subject);
     const examPaper = examPaperNumber(s);
-    return `${header(examPaper ? `TWO-PAPER EXAM · PAPER ${examPaper} OF 2 · IN PROGRESS` : 'ACTUAL JEE ADVANCED · IN PROGRESS', s.mode==='paper' ? `${q.year} · Paper ${q.paper}` : 'Your PYQ practice',`${s.questionIds.length} source questions · responses saved on this browser${examPaper ? ` · this paper’s own ${s.minutes}-minute clock` : ''}`,button('hub','← Bank & history',{secondary:true}))}${confirmCancel && examPaper ? cancelHTML() : ''}<div class="pyq-exam-toolbar"><nav aria-label="Jump to subject">${groups.map(subject=>`<button type="button" data-pyq-action="question" data-value="${subject.index}" class="${subject.id===q.subject?'active':''}" ${subject.id===q.subject?'aria-current="true"':''}>${esc(subject.title)}</button>`).join('')}</nav><div class="pyq-time"><span>${s.deadline ? 'TIME REMAINING' : 'ACTIVE TIME'}</span><strong data-pyq-clock>${s.deadline ? clock(s.deadline-Date.now()) : duration(s.timeSpentMs.reduce((sum,n)=>sum+(n||0),0))}</strong></div></div>${confirmSubmit ? `<section class="pyq-submit-confirm" role="region" aria-label="Confirm submission"><div><h2>Submit this attempt?</h2><p>${s.responses.filter(answered).length} answered · ${s.responses.filter(r=>!answered(r)).length} unanswered · ${s.flags.filter(Boolean).length} flagged. ${examPaper === 1 ? 'Submitting ends Paper 1 and starts the inter-paper break. Paper 2’s clock starts only when you begin it.' : examPaper === 2 ? 'Submitting ends Paper 2 and shows the per-paper and combined report.' : 'Submission ends the attempt and reveals answers.'}</p></div><div>${button('finish','Submit & see report',{disabled:readOnly})}${button('cancel-submit','Keep working',{secondary:true})}</div></section>` : ''}<div class="pyq-exam-grid"><section class="pyq-card pyq-question"><div class="pyq-question-meta"><span class="pyq-pill">${esc(names[q.subject])} · Q${esc(q.questionNumber)}</span><span>${displayIndex+1} / ${s.questionIds.length}</span></div><div class="pyq-section-jumps" aria-label="Jump to section">${sections.map(section=>`<button type="button" data-pyq-action="question" data-value="${section.index}" class="${section.key===`${q.paperId}:${q.section}`?'active':''}">${esc(section.label)}</button>`).join('')}</div><div class="pyq-question-caption"><span>${esc(types[q.type])}${q.matchingLists ? ' · Matching lists' : ''}</span>${marking(q)}</div>${q.type==='multiple' ? `<details class="pyq-rule-note"><summary>Section partial-credit rules</summary><p>${esc(partialRuleText(sourceSection(q)?.marking))}</p></details>` : ''}${questionHTML(q,{response:s.responses[displayIndex],interactive:true})}<p class="pyq-caption">Source: ${q.year}, Paper ${q.paper}, ${esc(names[q.subject])} Q${esc(q.questionNumber)} · PDF page ${q.source.page}</p><div class="pyq-question-actions">${button('previous','← Previous',{secondary:true,disabled:displayIndex===0})}${button('next',displayIndex===s.questionIds.length-1?'Last question':readOnly?'Next →':'Save & next →',{disabled:displayIndex===s.questionIds.length-1})}${button('flag',s.flags[displayIndex]?'★ Unflag':'☆ Flag for review',{secondary:true,disabled:readOnly})}${button('clear','Clear response',{secondary:true,disabled:readOnly || !answered(s.responses[displayIndex])})}</div></section><aside class="pyq-card pyq-exam-aside"><div class="pyq-section-heading"><h2>Your paper</h2><span data-pyq-answered>${s.responses.filter(answered).length} answered</span></div>${paletteHTML(s)}<div class="pyq-palette-key"><span><i class="answered"></i>Answered</span><span><i class="visited"></i>Visited</span><span><i></i>Not visited</span><span>★ Flagged</span></div>${button('submit',examPaper ? `Submit Paper ${examPaper} →` : 'Submit attempt →',{disabled:readOnly})}${examPaper ? button('ask-cancel-exam','End exam early',{secondary:true,small:true,disabled:readOnly}) : ''}<p class="pyq-caption">${readOnly?'Browsing only in this tab. Responses cannot be changed.':'Your responses are saved automatically. Leaving this screen preserves the attempt.'}</p></aside></div>`;
+    return `${header(examPaper ? `TWO-PAPER EXAM · PAPER ${examPaper} OF 2 · IN PROGRESS` : 'ACTUAL JEE ADVANCED · IN PROGRESS', s.mode==='paper' ? `${q.year} · Paper ${q.paper}` : 'Your PYQ practice',`${s.questionIds.length} source questions · responses saved on this browser${examPaper ? ` · this paper’s own ${s.minutes}-minute clock` : ''}`,button('hub','← Bank & history',{secondary:true}))}${confirmCancel && examPaper ? cancelHTML() : ''}<div class="pyq-exam-toolbar"><nav aria-label="Jump to subject">${groups.map(subject=>`<button type="button" data-pyq-action="question" data-value="${subject.index}" class="${subject.id===q.subject?'active':''}" ${subject.id===q.subject?'aria-current="true"':''}>${esc(subject.title)}</button>`).join('')}</nav><div class="pyq-time"><span>${s.deadline ? 'TIME REMAINING' : 'ACTIVE TIME'}</span><strong data-pyq-clock>${s.deadline ? clock(s.deadline-Date.now()) : duration(s.timeSpentMs.reduce((sum,n)=>sum+(n||0),0))}</strong></div></div>${confirmSubmit ? `<section class="pyq-submit-confirm" role="region" aria-label="Confirm submission"><div><h2>Submit this attempt?</h2><p id="${uid}-submission">${s.responses.filter(answered).length} answered · ${s.responses.filter(r=>!answered(r)).length} unanswered · ${s.flags.filter(Boolean).length} flagged. ${examPaper === 1 ? 'Submitting ends Paper 1 and starts the inter-paper break. Paper 2’s clock starts only when you begin it.' : examPaper === 2 ? 'Submitting ends Paper 2 and shows the per-paper and combined report.' : 'Submission ends the attempt and reveals answers.'}</p></div><div>${button('finish','Submit & see report',{disabled:readOnly,describedBy:`${uid}-submission`})}${button('cancel-submit','Keep working',{secondary:true})}</div></section>` : ''}<div class="pyq-exam-grid"><section class="pyq-card pyq-question"><div class="pyq-question-meta" role="heading" aria-level="2" tabindex="-1" aria-describedby="${uid}-marking"><span class="pyq-pill">${esc(names[q.subject])} · Q${esc(q.questionNumber)}</span><span>${displayIndex+1} / ${s.questionIds.length}</span></div><div class="pyq-section-jumps" aria-label="Jump to section">${sections.map(section=>`<button type="button" data-pyq-action="question" data-value="${section.index}" class="${section.key===`${q.paperId}:${q.section}`?'active':''}">${esc(section.label)}</button>`).join('')}</div><div class="pyq-question-caption" id="${uid}-marking"><span>${esc(types[q.type])}${q.matchingLists ? ' · Matching lists' : ''}</span>${marking(q)}</div>${q.type==='multiple' ? `<details class="pyq-rule-note"><summary>Section partial-credit rules</summary><p>${esc(partialRuleText(sourceSection(q)?.marking))}</p></details>` : ''}${questionHTML(q,{response:s.responses[displayIndex],interactive:true})}<p class="pyq-caption">Source: ${q.year}, Paper ${q.paper}, ${esc(names[q.subject])} Q${esc(q.questionNumber)} · PDF page ${q.source.page}</p><div class="pyq-question-actions">${button('previous','← Previous',{secondary:true,disabled:displayIndex===0})}${button('next',displayIndex===s.questionIds.length-1?'Last question':readOnly?'Next →':'Save & next →',{disabled:displayIndex===s.questionIds.length-1})}${button('flag',s.flags[displayIndex]?'★ Unflag':'☆ Flag for review',{secondary:true,disabled:readOnly})}${button('clear','Clear response',{secondary:true,disabled:readOnly || !answered(s.responses[displayIndex])})}</div></section><aside class="pyq-card pyq-exam-aside"><div class="pyq-section-heading"><h2>Your paper</h2><span data-pyq-answered>${s.responses.filter(answered).length} answered</span></div>${paletteHTML(s)}<div class="pyq-palette-key"><span><i class="answered"></i>Answered</span><span><i class="visited"></i>Visited</span><span><i></i>Not visited</span><span>★ Flagged</span></div>${button('submit',examPaper ? `Submit Paper ${examPaper} →` : 'Submit attempt →',{disabled:readOnly})}${examPaper ? button('ask-cancel-exam','End exam early',{secondary:true,small:true,disabled:readOnly}) : ''}<p class="pyq-caption">${readOnly?'Browsing only in this tab. Responses cannot be changed.':'Your responses are saved automatically. Leaving this screen preserves the attempt.'}</p></aside></div>`;
   }
   function reportHTML() {
     const session = sealed(reportId) ? null : state.history.find(s=>s.id===reportId) ?? examSession(reportId);
@@ -269,10 +281,13 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     const title=session.mode==='paper' ? `${rows[0]?.item.year} · Paper ${rows[0]?.item.paper}` : 'Historical practice report';
     return `${header('YOUR COMPLETED PYQ ATTEMPT',title,`${date(session.finishedAt)} · actual exam questions`,button('hub','← Bank & history',{secondary:true}))}<section class="pyq-result-hero"><div><span class="eyebrow">MARKS EARNED</span><strong>${format(report.score)}<small> / ${format(report.maxScore)}</small></strong><p>${counts.correct} correct · ${counts.partial} partial · ${counts.incorrect} incorrect · ${counts.skipped} skipped${counts.bonus ? ` · ${counts.bonus} official bonus` : ''}</p></div><div>${button('retry','Retry exact missed questions →',{disabled:readOnly||!missed.length})}<p>${missed.length} questions to revisit · no generated replacements</p></div></section><div class="pyq-report-metrics"><article><span>Attempt accuracy</span><strong>${attempted ? `${format(correct/attempted*100)}%` : '—'}</strong><small>${correct} fully correct / ${attempted} attempted</small></article><article><span>Active question time</span><strong>${duration(activeTime)}</strong><small>Visible question screen</small></article><article><span>Elapsed time</span><strong>${duration(session.finishedAt-session.startedAt)}</strong><small>Includes time away</small></article><article><span>Negative marks</span><strong>${format(rows.reduce((sum,r)=>sum+Math.max(0,-r.score),0))}</strong><small>From this attempt</small></article></div><div class="pyq-report-subjects">${SUBJECTS.map(subject=>{const group=rows.filter(r=>r.item.subject===subject.id);if(!group.length)return '';return `<section class="pyq-card"><h3>${esc(subject.title)}</h3><strong>${format(group.reduce((sum,r)=>sum+r.score,0))}<small> / ${format(group.reduce((sum,r)=>sum+r.maxScore,0))}</small></strong><p>${group.filter(r=>r.status==='correct').length} correct · ${group.filter(r=>!['skipped','bonus'].includes(r.status)).length} answered · ${group.length} total</p></section>`;}).join('')}</div><section class="pyq-card"><div class="pyq-section-heading"><div><span class="eyebrow">UNDERSTAND EVERY ATTEMPT</span><h2>Question review & solutions</h2></div></div><div class="pyq-report-filters" role="group" aria-label="Filter review questions">${[['all','All',rows.length],['incorrect','Incorrect',counts.incorrect],['partial','Partial',counts.partial],['skipped','Skipped',counts.skipped],['correct','Correct',counts.correct],['flagged','Flagged',rows.filter(r=>r.flagged).length]].map(([key,label,count])=>`<button type="button" data-pyq-action="report-filter" data-value="${key}" class="${reportFilter===key?'active':''}" aria-pressed="${reportFilter===key}">${label} <b>${count}</b></button>`).join('')}</div><div class="pyq-review-list">${visible.length ? visible.map(r=>{const q=r.item;const key=q.type==='bonus'?'Official bonus awarded to all':q.acceptedOptionSets?.length?q.acceptedOptionSets.map(set=>set.join(', ')).join(' OR '):q.acceptedValues?.length?q.acceptedValues.join(' or '):q.acceptedRanges?.length?q.acceptedRanges.map(range=>`${range[0]} to ${range[1]}`).join(' OR '):q.acceptedRange?`${q.answer} (accepted ${q.acceptedRange[0]} to ${q.acceptedRange[1]})`:Array.isArray(q.answer)?q.answer.join(', '):q.answer;const response=answered(r.response)?Array.isArray(r.response)?r.response.join(', '):r.response:'Unanswered';return `<details class="pyq-review"><summary><span class="pyq-result-status ${esc(r.status)}">${esc(r.status)}</span><span><b>${esc(names[q.subject])} · Q${esc(q.questionNumber)}</b><small>${q.chapters.map(c=>esc(chapters.get(c)?.title||c)).join(' · ')}</small></span><strong>${format(r.score)} / ${format(r.maxScore)}<small>${duration(r.timeSpentMs)}</small></strong></summary><div class="pyq-review-body">${questionHTML(q)}<div class="pyq-review-answer"><p>Your answer<strong>${esc(response)}</strong></p><p>Accepted answer<strong>${esc(key)}</strong></p></div>${questionHTML(q,{solution:true,solutionOnly:true})}<p class="pyq-source-link"><a href="${esc(q.source.url)}#page=${q.source.page}" target="_blank" rel="noopener noreferrer">Original paper · PDF page ${q.source.page} ↗</a> · Solution: Vedaris original explanation</p></div></details>`;}).join('') : '<div class="pyq-empty"><h3>No questions in this filter.</h3><p>Choose another result category above.</p></div>'}</div></section><p class="pyq-caption pyq-report-footnote">This report covers this attempt only. Retries use the exact source questions and create a separate report. No rank, percentile or mastery score is inferred.</p>`;
   }
-  function render() {
+  // Replacing the workspace discards browser focus. Only user-driven transitions
+  // request a destination. Timer ticks and reader updates should not steal focus.
+  function render(focusTarget = null) {
     if (disposed) return;
     const body = view==='instructions' && pending ? instructionsHTML() : view==='exam-intro' && pendingExam ? examIntroHTML() : view==='break' ? breakHTML() : view==='exam-report' ? examReportHTML() : view==='session' ? sessionHTML() : view==='report' ? reportHTML() : hubHTML();
-    root.innerHTML = `<div class="pyq-page">${memoryMode?'<div class="pyq-readonly" role="status">Memory-only practice: this browser cannot save your work. Export a PYQ backup before closing or reloading this tab.</div>':''}${readOnly?'<div class="pyq-readonly" role="status">Read-only tab: browse questions and saved reports here. Use the active tab to save responses or start an attempt.</div>':''}<div class="pyq-notice" data-pyq-notice role="status" ${notice?'':'hidden'}>${esc(notice)}</div>${body}</div>`;
+    root.innerHTML = `<div class="pyq-page">${memoryMode?'<div class="pyq-readonly" role="status">Memory-only practice: this browser cannot save your work. Export a PYQ backup before closing or reloading this tab.</div>':''}${readOnly?'<div class="pyq-readonly" role="status">Read-only tab: browse questions and saved reports here. Use the active tab to save responses or start an attempt.</div>':''}<div class="pyq-notice" data-pyq-notice tabindex="-1" role="status" ${notice?'':'hidden'}>${esc(notice)}</div>${body}</div>`;
+    if (focusTarget) root.querySelector(focusTarget)?.focus();
   }
   function refreshSessionStatus() {
     const e=state.exam;
@@ -287,30 +302,36 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
   }
   function prepare(spec) {
     if(readOnly)return;
-    flushTime();pending=spec;view='instructions';clockAt=Date.now();render();
+    flushTime();pending=spec;view='instructions';clockAt=Date.now();render('h1');
   }
   function goto(index) {
     if(!state.active)return;
     const target=Math.max(0,Math.min(index,state.active.questionIds.length-1));
-    if(readOnly){displayIndex=target;render();return;}
-    if(updateSession((s,now)=>visitHistorical(s,target,now),false)){displayIndex=target;render();root.querySelector('.pyq-question')?.scrollIntoView({block:'start',behavior:'instant'});}
+    if(readOnly){displayIndex=target;render('.pyq-question-meta');return;}
+    if(updateSession((s,now)=>visitHistorical(s,target,now),false)){displayIndex=target;render('.pyq-question-meta');root.querySelector('.pyq-question')?.scrollIntoView({block:'start',behavior:'instant'});}
   }
   function click(event) {
     const b=event.target.closest?.('[data-pyq-action]');if(!b||!root.contains(b)||b.disabled)return;
     const action=b.dataset.pyqAction,value=b.dataset.value;
     if(action==='export'){flushTime();const data=backupRaw??JSON.stringify(state,null,2),url=URL.createObjectURL(new Blob([data],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='vedaris-pyq-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;}
     if(action==='hub'){changeView('hub');return;}
-    if(action==='resume'){if(!state.active)return;view='session';displayIndex=state.active.index;clockAt=Date.now();if(!readOnly)updateSession((s,now)=>visitHistorical(s,s.index,now));render();return;}
-    if(action==='bank-prev'||action==='bank-next'){page+=action==='bank-prev'?-1:1;render();return;}
-    if(action==='history'){flushTime();reportId=value;reportFilter='all';view='report';render();return;}
-    if(action==='exam-history'){flushTime();examId=value;view='exam-report';render();return;}
-    if(action==='exam-paper-report'){reportId=value;reportFilter='all';view='report';render();return;}
-    if(action==='resume-exam'){if(!state.exam)return;if(state.exam.phase==='break'){view='break';confirmCancel=false;render();return;}if(!state.active)return;view='session';displayIndex=state.active.index;clockAt=Date.now();if(!readOnly)updateSession((s,now)=>visitHistorical(s,s.index,now));render();return;}
-    if(action==='keep-exam'){confirmCancel=false;render();return;}
-    if(action==='report-filter'){reportFilter=value;render();return;}
+    if(action==='resume'){if(!state.active)return;view='session';displayIndex=state.active.index;clockAt=Date.now();if(!readOnly)updateSession((s,now)=>visitHistorical(s,s.index,now),false);render(view==='session'?'.pyq-question-meta':'h1');return;}
+    if(action==='bank-prev'||action==='bank-next'){
+      page+=action==='bank-prev'?-1:1;
+      root.querySelector('[data-pyq-results]').innerHTML=resultsHTML(selectedQuestions());
+      const next=root.querySelector(`[data-pyq-action="${action}"]:enabled`) ?? root.querySelector('.pyq-pagination button:enabled');
+      next?.focus();
+      return;
+    }
+    if(action==='history'){flushTime();reportId=value;reportFilter='all';view='report';render('h1');return;}
+    if(action==='exam-history'){flushTime();examId=value;view='exam-report';render('h1');return;}
+    if(action==='exam-paper-report'){reportId=value;reportFilter='all';view='report';render('h1');return;}
+    if(action==='resume-exam'){if(!state.exam)return;if(state.exam.phase==='break'){view='break';confirmCancel=false;render('h1');return;}if(!state.active)return;view='session';displayIndex=state.active.index;clockAt=Date.now();if(!readOnly)updateSession((s,now)=>visitHistorical(s,s.index,now),false);render(view==='session'?'.pyq-question-meta':'h1');return;}
+    if(action==='keep-exam'){confirmCancel=false;render('[data-pyq-action="ask-cancel-exam"]');return;}
+    if(action==='report-filter'){reportFilter=value;render('[data-pyq-action="report-filter"][aria-pressed="true"]');return;}
     if(action==='question'){goto(Number(value));return;}
     if(action==='previous'||action==='next'){goto(displayIndex+(action==='next'?1:-1));return;}
-    if(action==='cancel-submit'){confirmSubmit=false;render();return;}
+    if(action==='cancel-submit'){confirmSubmit=false;render('[data-pyq-action="submit"]');return;}
     if(readOnly)return;
     if(action==='prepare-set'){
       const selected=selectedQuestions();if(!selected.length)return;
@@ -320,19 +341,19 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
       const minutes=Number(setMinutes);if(setTimed&&(!Number.isInteger(minutes)||minutes<1||minutes>720)){writeNotice('Choose a whole number of minutes between 1 and 720.');return;}
       prepare({questionIds:ids,paperId:null,timed:setTimed,minutes:setTimed?minutes:null});return;
     }
-    if(action==='prepare-exam'){try{resolveExamConfig(getExamConfig(value),registry);flushTime();pendingExam=value;view='exam-intro';clockAt=Date.now();render();}catch(error){writeNotice(error.message);}return;}
+    if(action==='prepare-exam'){try{resolveExamConfig(getExamConfig(value),registry);flushTime();pendingExam=value;view='exam-intro';clockAt=Date.now();render('h1');}catch(error){writeNotice(error.message);}return;}
     if(action==='start-exam'){
       if(!pendingExam||state.active||state.exam||!flushTime())return;
-      try{const next=startExam(state,registry,pendingExam,{seed:seed(),now:Date.now()});if(!commit(next))return;pendingExam=null;displayIndex=0;view='session';confirmSubmit=false;clockAt=Date.now();render();}catch(error){writeNotice(error.message);}return;
+      try{const next=startExam(state,registry,pendingExam,{seed:seed(),now:Date.now()});if(!commit(next))return;pendingExam=null;displayIndex=0;view='session';confirmSubmit=false;clockAt=Date.now();render('.pyq-question-meta');}catch(error){writeNotice(error.message);}return;
     }
     if(action==='start-paper2'){
       if(!flushTime())return;
-      try{const next=startSecondPaper(state,registry,{seed:seed(),now:Date.now()});if(!commit(next))return;displayIndex=0;view='session';confirmSubmit=false;confirmCancel=false;clockAt=Date.now();render();}catch(error){writeNotice(error.message);}return;
+      try{const next=startSecondPaper(state,registry,{seed:seed(),now:Date.now()});if(!commit(next))return;displayIndex=0;view='session';confirmSubmit=false;confirmCancel=false;clockAt=Date.now();render('.pyq-question-meta');}catch(error){writeNotice(error.message);}return;
     }
     if(action==='ask-cancel-exam'){if(!state.exam)return;confirmCancel=true;confirmSubmit=false;render();root.querySelector('[data-pyq-action="cancel-exam"]')?.focus();return;}
     if(action==='cancel-exam'){
       if(!state.exam||!flushTime()||!state.exam)return;
-      try{const id=state.exam.id,next=cancelExam(state,Date.now());if(!commit(next))return;confirmCancel=false;examId=id;view='exam-report';render();}catch(error){writeNotice(error.message);}return;
+      try{const id=state.exam.id,next=cancelExam(state,Date.now());if(!commit(next))return;confirmCancel=false;examId=id;view='exam-report';render('h1');}catch(error){writeNotice(error.message);}return;
     }
     if(action==='prepare-one'){prepare({questionIds:[value],paperId:null,timed:false,minutes:null});return;}
     if(action==='prepare-paper'){try{const paper=registry.getFullPaper(value);prepare({questionIds:paper.orderedQuestionIds,paperId:value,timed:true,minutes:paper.durationMinutes});}catch(error){writeNotice(error.message);}return;}
@@ -350,11 +371,11 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
         let s=createHistoricalSession(registry,{...pending,bankId:state.bankId,seed:seed(),now:Date.now()});
         s=visitHistorical(s,0,Date.now());
         if(!storeSession(s))return;
-        displayIndex=0;view='session';pending=null;confirmSubmit=false;clockAt=Date.now();render();
+        displayIndex=0;view='session';pending=null;confirmSubmit=false;clockAt=Date.now();render('.pyq-question-meta');
       }catch(error){writeNotice(error.message);}return;
     }
-    if(action==='flag'){updateSession((s,now)=>toggleHistoricalFlag(s,displayIndex,now));return;}
-    if(action==='clear'){updateSession((s,now)=>answerHistorical(s,displayIndex,registry.getQuestion(s.questionIds[displayIndex]).type==='multiple'?[]:'',registry,now));return;}
+    if(action==='flag'){updateSession((s,now)=>toggleHistoricalFlag(s,displayIndex,now),true,'[data-pyq-action="flag"]');return;}
+    if(action==='clear'){updateSession((s,now)=>answerHistorical(s,displayIndex,registry.getQuestion(s.questionIds[displayIndex]).type==='multiple'?[]:'',registry,now),true,'.pyq-question-meta');return;}
     if(action==='submit'){if(!flushTime()||!state.active)return;confirmSubmit=true;render();root.querySelector('[data-pyq-action="finish"]')?.focus();return;}
     if(action==='finish'){updateSession((s,now)=>finishHistorical(s,now));return;}
   }
@@ -362,15 +383,39 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     const el=event.target;
     if(el.matches('[data-pyq-import]')){
       const file=el.files?.[0];if(!file||readOnly)return;
-      try{if(file.size>2000000)throw new Error('Backup exceeds the 2 MB limit.');const imported=restoreExamWorkspace(await file.text(),registry,state.bankId);if(!imported)throw new Error('This backup does not match the reviewed question bank or contains invalid saved data.');if(disposed)return;if((state.active||state.exam||state.history.length||state.exams?.length)&&!confirm('Replace this browser’s active PYQ attempt and saved reports with this backup? Export the current backup first if you want to keep it.'))return;if(commit(imported)){view='hub';render();writeNotice('PYQ backup restored. Scores are recalculated from the reviewed answer keys.');}}
+      // A cancelled replacement or failed import must allow retrying the same file.
+      el.value='';
+      try{if(file.size>2000000)throw new Error('Backup exceeds the 2 MB limit.');const imported=restoreExamWorkspace(await file.text(),registry,state.bankId);if(!imported)throw new Error('This backup does not match the reviewed question bank or contains invalid saved data.');if(disposed)return;if((state.active||state.exam||state.history.length||state.exams?.length)&&!confirm('Replace this browser’s active PYQ attempt and saved reports with this backup? Export the current backup first if you want to keep it.'))return;if(commit(imported)){view='hub';render();writeNotice('PYQ backup restored. Scores are recalculated from the reviewed answer keys.');root.querySelector('[data-pyq-notice]')?.focus();}}
       catch(error){writeNotice(error.message);}return;
     }
     if(el.matches('[data-pyq-filter]')){
-      filter[el.dataset.pyqFilter]=el.value;if(el.dataset.pyqFilter==='subject')filter.chapter='all';page=1;
-      const focus=el.dataset.pyqFilter;render();root.querySelector(`[data-pyq-filter="${focus}"]`)?.focus();return;
+      // Preserve the active native select and its type-ahead buffer. Keep the
+      // count mounted so assistive technology receives the text change.
+      const key = el.dataset.pyqFilter;
+      filter[key] = el.value;
+      if (key === 'subject') {
+        filter.chapter = 'all';
+        root.querySelector('[data-pyq-filter="chapter"]').innerHTML = chapterOptions();
+      }
+      page = 1;
+      const selected = selectedQuestions();
+      root.querySelector('[data-pyq-results]').innerHTML = resultsHTML(selected);
+      root.querySelector(`#${uid}-matches`).textContent = matchText(selected);
+      return;
     }
     if(el.matches('[data-pyq-set]')){
-      const key=el.dataset.pyqSet;if(key==='count')setCount=el.value;if(key==='minutes')setMinutes=el.value;if(key==='timed'){setTimed=el.checked;render();}return;
+      const key = el.dataset.pyqSet;
+      if(key==='count'){
+        setCount=el.value;
+        const selected=selectedQuestions();
+        if(selected.length)root.querySelector('.pyq-start-row small').textContent=selectionSummary(selected);
+      }
+      if (key === 'minutes') setMinutes = el.value;
+      if (key === 'timed') {
+        setTimed = el.checked;
+        root.querySelector('[data-pyq-set="minutes"]').closest('label').hidden = !setTimed;
+      }
+      return;
     }
     if(el.matches('[data-pyq-replace]')){const start=root.querySelector('[data-pyq-action="start"]');if(start)start.disabled=readOnly||!el.checked;return;}
     if(el.matches('[data-pyq-choice]')){
@@ -397,6 +442,8 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     const img=event.target;if(!img?.matches?.('.pyq-figure img'))return;
     const figure=img.closest('.pyq-figure');if(!figure||figure.classList.contains('is-unavailable'))return;
     figure.classList.add('is-unavailable');
+    // The failed image is now hidden. Its caption is the only remaining description.
+    figure.querySelector('.pyq-figure-caption')?.removeAttribute('aria-hidden');
     // A polite status region that is attached empty and then filled is announced by
     // screen readers; one inserted with its text already present often is not.
     const note=document.createElement('span');note.className='pyq-asset-missing';note.setAttribute('role','status');

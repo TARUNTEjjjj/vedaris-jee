@@ -62,6 +62,32 @@ export function nextBaseline(previous, checks, evidence, {allowGrowth = false} =
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b, 'en')));
 }
 
+// A partial/filtered report is useful for debugging but cannot establish
+// readiness. Keep failed, missing and skipped evidence visible to reviewers.
+export function releaseDecision({checks, accessibility, thresholds, performance, manual, errors = []}) {
+  const regressions = checks.filter(check => check.status !== 'pass').map(check => check.id);
+  if (!checks.length) regressions.push('No automated browser checks');
+  for (const error of errors) regressions.push(error.message ?? 'Playwright run error');
+  if (!accessibility.viewsAudited.length) regressions.push('No accessibility audit');
+  for (const item of accessibility.regressions) regressions.push(`a11y ${item.key}`);
+  for (const [profile, metrics] of Object.entries(thresholds.profiles)) {
+    for (const [metric, limit] of Object.entries(metrics)) {
+      const check = performance[profile]?.checks?.[metric];
+      if (!Number.isFinite(check?.value)) regressions.push(`Missing ${profile} ${metric}`);
+      else if (check.pass !== true || check.value > limit) regressions.push(`${profile} ${metric} ${check.value} exceeds ${limit}`);
+    }
+  }
+  const knownOpenFailures = Object.entries(accessibility.knownFailures.byRule).map(([rule, patterns]) => `${rule}: ${patterns} view/pattern pairs (baseline)`);
+  const manualChecksNotRun = manual.rows.filter(row => row.status !== 'pass' || !row.tester?.trim() ||
+    !row.versions || !row.notes?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)).map(row => row.id);
+  return {
+    automatedGate: regressions.length ? 'fail' : 'pass',
+    regressions, knownOpenFailures, manualChecksNotRun,
+    releaseReady: !regressions.length && !accessibility.knownFailures.patterns &&
+      manual.rows.length > 0 && !manualChecksNotRun.length,
+  };
+}
+
 async function main() {
   const report = await readJSON('test-results/browser-gate/results.json');
   const {checks, evidence} = collectResults(report);
@@ -81,8 +107,6 @@ async function main() {
   const performance = Object.fromEntries(Object.entries(evidence).filter(([name]) => name.startsWith('performance-')).map(([name, body]) => [name.slice('performance-'.length), body]));
   const accessibility = summarizeAccessibility(evidence);
   const failed = checks.filter(check => check.status === 'fail');
-  const perfFailures = Object.entries(performance).flatMap(([profile, body]) => Object.entries(body.checks).filter(([, check]) => !check.pass).map(([metric, check]) => `${profile} ${metric} ${check.value} > ${check.limit}`));
-  const pendingManual = manual.rows.filter(row => row.status !== 'pass');
   const now = new Date();
   const record = {
     schemaVersion: 1,
@@ -101,13 +125,7 @@ async function main() {
     manual: manual.rows,
     // A failed automated check is a regression. Known accessibility failures and
     // manual checks that have not been run keep the release decision open.
-    decision: {
-      automatedGate: failed.length ? 'fail' : 'pass',
-      regressions: [...failed.map(check => check.id), ...perfFailures, ...accessibility.regressions.map(item => `a11y ${item.key}`)],
-      knownOpenFailures: Object.entries(accessibility.knownFailures.byRule).map(([rule, patterns]) => `${rule}: ${patterns} view/pattern pairs (baseline)`),
-      manualChecksNotRun: pendingManual.map(row => row.id),
-      releaseReady: !failed.length && !accessibility.knownFailures.patterns && !pendingManual.length,
-    },
+    decision: releaseDecision({checks, accessibility, thresholds, performance, manual, errors: report.errors}),
   };
   await mkdir(join(root, 'test-results/browser-gate'), {recursive: true});
   await writeFile(join(root, 'test-results/browser-gate/evidence.json'), `${JSON.stringify(record, null, 2)}\n`);
@@ -119,7 +137,7 @@ async function main() {
     await writeFile(file, `${JSON.stringify(record, null, 2)}\n`);
     console.log(`Evidence: ${file}`);
   }
-  console.log(`Release ${build.version} (app ${app.version.slice(0, 12)}): ${record.automated.passed}/${record.automated.total} automated checks passed; ${record.decision.regressions.length} regression(s); known open failures: ${record.decision.knownOpenFailures.join('; ') || 'none'}; manual checks not run: ${pendingManual.length}.`);
+  console.log(`Release ${build.version} (app ${app.version.slice(0, 12)}): ${record.automated.passed}/${record.automated.total} automated checks passed; ${record.decision.regressions.length} regression(s); known open failures: ${record.decision.knownOpenFailures.join('; ') || 'none'}; manual checks not run: ${record.decision.manualChecksNotRun.length}.`);
   if (record.decision.regressions.length) process.exitCode = 1;
 }
 

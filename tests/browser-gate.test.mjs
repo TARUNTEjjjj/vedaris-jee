@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parseHeaders } from './browser/static-server.mjs';
-import { collectResults, nextBaseline, summarizeAccessibility } from '../scripts/browser-gate-evidence.mjs';
+import { collectResults, nextBaseline, releaseDecision, summarizeAccessibility } from '../scripts/browser-gate-evidence.mjs';
 
 const read = async path => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 
@@ -60,4 +60,33 @@ test('the accessibility baseline only shrinks, including once it is empty, and o
   assert.throws(() => nextBaseline({known: {}}, pass, evidence), /Refusing to enlarge/);
   assert.deepEqual(nextBaseline({known: {}}, pass, evidence, {allowGrowth: true}), {'overview|color-contrast|#111111 on #222222': 1});
   assert.throws(() => nextBaseline({known: {'overview|color-contrast|#111111 on #222222': 1}}, [...pass, {id: 'axe.spec.mjs › axe: #tests', status: 'fail'}], evidence), /failed or skipped checks/);
+});
+
+test('release decision rejects missing, skipped and regressed evidence even after a manual pass', () => {
+  // Synthetic fixture for the decision function only. Never persisted to a release record.
+  const inputs = {
+    checks: [{id: 'test', status: 'pass'}],
+    accessibility: {viewsAudited: ['fixture'], regressions: [], knownFailures: {patterns: 0, byRule: {}}},
+    thresholds: {profiles: {desktop: {duration: 200}}},
+    performance: {desktop: {checks: {duration: {value: 100, pass: true}}}},
+    manual: {rows: [{id: 'fixture', status: 'pass', tester: 'unit test', date: '2001-01-01', versions: 'fixture', notes: 'fixture'}]},
+  };
+  assert.equal(releaseDecision(inputs).releaseReady, true);
+  for (const changes of [
+    {checks: []}, {checks: [{id: 'skipped', status: 'skipped'}]},
+    {errors: [{message: 'setup failed'}]},
+    {accessibility: {...inputs.accessibility, regressions: [{key: 'contrast'}]}},
+    {accessibility: {...inputs.accessibility, viewsAudited: []}},
+    {performance: {}},
+    {performance: {desktop: {checks: {duration: {value: 201, pass: true}}}}},
+  ]) {
+    const decision = releaseDecision({...inputs, ...changes});
+    assert.equal(decision.automatedGate, 'fail');
+    assert.equal(decision.releaseReady, false);
+  }
+  for (const rows of [[], [{...inputs.manual.rows[0], status: 'not-yet-run'}], [{...inputs.manual.rows[0], tester: ''}]]) {
+    const decision = releaseDecision({...inputs, manual: {rows}});
+    assert.equal(decision.automatedGate, 'pass');
+    assert.equal(decision.releaseReady, false);
+  }
 });

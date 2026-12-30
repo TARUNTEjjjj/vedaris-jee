@@ -37,7 +37,7 @@ Automation covers Chromium only. The offline and upgrade checks depend on Chromi
 | Area | Spec | What it proves |
 | --- | --- | --- |
 | Keyboard: skip link, navigation | `keyboard.spec.mjs` | Tab reaches the skip link, Enter moves focus to `main`, and the sidebar route can be opened from the keyboard. Each focused control shows a visible outline. |
-| Keyboard: setup | `keyboard.spec.mjs` | Filters change by typing, and focus stays on the changed control after the re-render. Instructions open and a full paper begins with Tab and Enter. |
+| Keyboard: setup | `keyboard.spec.mjs` | Typing a chapter name keeps focus on the same control. The match count updates in a live region and describes each filter. Instructions open and a full paper begins with Tab and Enter. |
 | Keyboard: answering | `keyboard.spec.mjs` | Space selects an option (or typing fills the numeric field). Flag for review, Save & next and the palette all work, and the palette announces answered, flagged and current. |
 | Keyboard: dialogs | `keyboard.spec.mjs` | PYQ submit confirmation receives focus and can be dismissed. The original-practice modal `<dialog>` keeps focus out of the inert page, closes with Escape and returns focus to its opener. |
 | Keyboard: finish and review | `keyboard.spec.mjs` | Submit leads to the report. The review filter exposes `aria-pressed`, and a question's worked solution opens from its summary. |
@@ -49,7 +49,7 @@ Automation covers Chromium only. The offline and upgrade checks depend on Chromi
 | Equations | `layout.spec.mjs` | All 48 questions of 2025 Paper 2 are checked at 320 px. Maths is native MathML, never zero-sized, at least 12 px, has text, contains no render errors or raw TeX, and never widens the page. |
 | Diagrams | `layout.spec.mjs` | Figures load at a readable width and their alternative text is descriptive (more than 15 characters, not "Figure 1"). |
 | Missing content | `layout.spec.mjs`, `resilience.spec.mjs` | Empty filter results say so and disable Start. Linked-only years are labelled as not playable. A figure that fails to load is replaced by an announced note while its description stays. An unknown paper says "Paper not found." An uncached paper offline names the reason and offers Try again. |
-| Offline, cached | `resilience.spec.mjs` | After one online visit, a used paper reloads with the network cut. The attempt resumes, a viewed figure comes from the worker cache, and answers keep saving. A figure never viewed online shows the explicit unavailable note. |
+| Offline, cached | `resilience.spec.mjs` | After one online visit, a used paper reloads with the network cut. A direct visit also checks figures that finish loading before and after first activation. The attempt resumes, a viewed figure comes from the worker cache, and answers keep saving. A figure never viewed online shows the explicit unavailable note. |
 | Offline, uncached | `resilience.spec.mjs` | With only the shell installed, PYQ practice shows "The question bank could not load." with the reason, original practice still works, and reconnecting recovers. With the shell evicted, the worker returns its explicit 503 offline message. |
 | Storage failure | `resilience.spec.mjs` | A quota error while answering shows the not-saved notice and keeps the saved attempt unchanged. Recovery is announced. If `localStorage` is unavailable, practice runs in memory with an export reminder. If Web Locks are unavailable, the workspace says it is memory-only. |
 | Reader tabs | `resilience.spec.mjs` | A second tab is read-only, with disabled controls. It follows the writer's answers and flags, and it becomes the writer after the first tab closes, with the work intact. |
@@ -102,7 +102,7 @@ Empty routes show only their empty states, so the gate also audits the original-
 - `manual`: copied from `tests/browser/manual-checks.json`.
 - `decision`: whether the automated gate passed, the regressions (failed checks, threshold misses, new axe patterns), known open failures, manual checks not run, and `releaseReady`.
 
-Any failed automated check is a **regression**. It is listed in `decision.regressions`, and the evidence script exits non-zero. Keep the dated file for each release you deploy, next to the existing `docs/releases/*-production.json` probes. Never edit results by hand. Re-run instead.
+A failed or skipped check, an empty run, missing performance measurements and accessibility regressions all block release. It is listed in `decision.regressions`, and the evidence script exits non-zero. Keep the dated file for each release you deploy, next to the existing `docs/releases/*-production.json` probes. Never edit results by hand. Re-run instead.
 
 ## Manual protocol (screen readers, real devices, other browsers)
 
