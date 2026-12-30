@@ -31,7 +31,7 @@ export async function startStaticServer({root, host = '127.0.0.1', port = 0} = {
   let base = resolve(root), down = false, headerRules = [];
   const sockets = new Set();
   const requests = [];
-  let figureDelay;
+  let figureDelay, missingFigures = false;
   async function loadHeaders() {
     try { headerRules = parseHeaders(await readFile(join(base, '_headers'), 'utf8')); } catch { headerRules = []; }
   }
@@ -40,7 +40,10 @@ export async function startStaticServer({root, host = '127.0.0.1', port = 0} = {
     if (down) { request.socket.destroy(); return; }
     const url = new URL(request.url, 'http://local');
     requests.push(url.pathname);
-    if (figureDelay && url.pathname.includes('/assets/content/')) await figureDelay;
+    if (url.pathname.includes('/assets/content/')) {
+      if (missingFigures) { response.writeHead(404).end(); return; }
+      if (figureDelay) await figureDelay;
+    }
     let path = decodeURIComponent(url.pathname);
     const headers = {};
     for (const rule of headerRules) if (matches(rule.pattern, path)) for (const [name, value] of rule.headers) headers[name] = value;
@@ -64,6 +67,7 @@ export async function startStaticServer({root, host = '127.0.0.1', port = 0} = {
   return {
     port: address.port,
     requests,
+    setFiguresMissing(value) { missingFigures = value; },
     /** Hold real figure responses across a worker activation, without request interception. */
     pauseFigures() {
       let resume;

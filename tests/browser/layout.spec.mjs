@@ -172,7 +172,7 @@ test('every route has one level-one heading, one main landmark and labelled navi
   }
 });
 
-test('missing content states are explicit', async ({page, origin}) => {
+test('missing content states are explicit', async ({page, origin, server}) => {
   // Empty filter result.
   await openPYQ(page, origin);
   await page.getByRole('combobox', {name: 'Exam year'}).selectOption('2023');
@@ -185,7 +185,9 @@ test('missing content states are explicit', async ({page, origin}) => {
   await expect(page.getByText(/The wider\s+paper archive\s+contains source links; those links are not counted as playable questions\./)).toBeVisible();
 
   // A figure that fails to load says so instead of showing a broken image.
-  await page.route(/\/assets\/content\/.*\.(png|jpe?g|webp|svg)$/, route => route.abort('failed'));
+  // The first document is now controlled by the worker. Simulate the missing
+  // asset at the server so both controlled and uncontrolled fetches see it.
+  server.setFiguresMissing(true);
   await page.getByRole('combobox', {name: 'Exam year'}).selectOption('');
   await page.getByRole('combobox', {name: 'Question type'}).selectOption('all');
   await page.getByRole('combobox', {name: 'Subject'}).selectOption('all');
@@ -193,7 +195,9 @@ test('missing content states are explicit', async ({page, origin}) => {
   await page.getByRole('navigation', {name: 'Jump to subject'}).getByRole('button', {name: 'Physics'}).click();
   const note = page.locator('.pyq-question .pyq-figure.is-unavailable [role="status"]').first();
   await expect(note).toHaveText(/This figure could not be loaded\./);
-  await expect(page.locator('.pyq-question .pyq-figure.is-unavailable .pyq-figure-caption').first()).toBeVisible();
+  const caption = page.locator('.pyq-question .pyq-figure.is-unavailable .pyq-figure-caption').first();
+  await expect(caption).toBeVisible();
+  await expect(caption).not.toHaveAttribute('aria-hidden', 'true');
 
   // Unknown routes and records.
   await page.goto(`${origin}/#paper/not-a-real-paper`);
