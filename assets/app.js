@@ -416,7 +416,8 @@ function registerOfflineWorker() {
  }
  async function cacheAsset(url) {
   const response = await fetch(url, {signal: AbortSignal.timeout(20000), redirect: 'error'});
-  await response.body?.cancel();
+  // Firefox reports a failed intercepted request if this body is cancelled.
+  await response.arrayBuffer();
  }
  async function cacheInitialVisit() {
   if (!sw.controller) return;
