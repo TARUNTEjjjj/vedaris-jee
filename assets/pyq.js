@@ -15,6 +15,55 @@ const seed = () => globalThis.crypto?.getRandomValues ? globalThis.crypto.getRan
 const option = (value,label,selected) => `<option value="${esc(value)}" ${String(value) === String(selected) ? 'selected' : ''}>${esc(label)}</option>`;
 let mountId = 0;
 
+// Some accessibility trees omit MathML from an input's implicit label. Give
+// the input its own text equivalent, keeping the native math for exploration.
+const mathWords = new Map(Object.entries({
+  '+':'plus', '−':'minus', '=':'equals', '≠':'not equal to', '±':'plus or minus',
+  '×':'times', '⋅':'dot', '/':'slash', '→':'right arrow', '∘':'circle',
+  '<':'less than', '>':'greater than', '≤':'less than or equal to', '∈':'belongs to',
+  '∣':'vertical bar', '∥':'parallel', '∩':'intersection', '∪':'union', '⊂':'subset of',
+  '∑':'sum', '∞':'infinity', 'π':'pi', '!':'factorial', '∗':'asterisk',
+  '(':'open parenthesis', ')':'close parenthesis', '[':'open bracket', ']':'close bracket',
+  '{':'open brace', '}':'close brace', ',':'comma', ':':'colon', '\u2061':'',
+}));
+
+function choiceText(node) {
+  if (node.nodeType === 3) return node.textContent;
+  if (node.nodeType !== 1 || node.getAttribute('aria-hidden') === 'true') return '';
+  const tag = node.localName;
+  if (tag === 'img') return node.alt;
+  if (tag === 'annotation' || tag === 'annotation-xml' || tag === 'mspace') return '';
+  if (tag === 'mi' || tag === 'mo') return mathWords.get(node.textContent) ?? node.textContent;
+  // Preserve empty script bases (e.g. a preceding isotope mass number).
+  const parts = [...node.childNodes].filter(child => child.nodeType === 1 || child.textContent.trim()).map(choiceText);
+  const [base, second, third] = parts;
+  switch (tag) {
+    case 'mfrac': return `fraction ${base} over ${second} end fraction`;
+    case 'msqrt': return `square root of ${parts.join(' ')} end root`;
+    case 'msub': return `${base} subscript ${second} end subscript`;
+    case 'msup':
+      if (second === 'circle') return `${base} degrees`;
+      return `${base} superscript ${second} end superscript`;
+    case 'msubsup': return `${base} subscript ${second} end subscript superscript ${third} end superscript`;
+    case 'mover': return second === '⃗' ? `vector ${base}` : second === '^' ? `${base} hat` : `${base} with ${second} above`;
+    case 'mtable':
+      if (node.getAttribute('columnalign') === 'right left') return parts.join('. ');
+      return `matrix ${parts.map((row, i) => `row ${i + 1}, ${row}`).join('. ')} end matrix`;
+    case 'mtr': return parts.join(node.parentElement.getAttribute('columnalign') === 'right left' ? ' ' : ', ');
+    default: return parts.join(' ');
+  }
+}
+
+function labelMathChoices(root) {
+  for (const input of root.querySelectorAll('[data-pyq-choice]')) {
+    const content = input.closest('.pyq-option').querySelector('.pyq-rich');
+    if (!content.querySelector('math')) continue;
+    const label = choiceText(content).replace(/\s+/g, ' ').trim();
+    if (label) input.setAttribute('aria-label', input.value + ' ' + label);
+  }
+}
+
+
 // These are section-wide instructions, never the number of correct choices
 // for the question currently on screen.
 export function partialRuleText(marking) {
@@ -312,6 +361,7 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     if (disposed) return;
     const body = view==='instructions' && pending ? instructionsHTML() : view==='exam-intro' && pendingExam ? examIntroHTML() : view==='break' ? breakHTML() : view==='exam-report' ? examReportHTML() : view==='session' ? sessionHTML() : view==='report' ? reportHTML() : hubHTML();
     root.innerHTML = `<div class="pyq-page">${memoryMode?'<div class="pyq-readonly" role="status">Memory-only practice: this browser cannot save your work. Export a PYQ backup before closing or reloading this tab.</div>':''}${readOnly?'<div class="pyq-readonly" role="status">Read-only tab: browse questions and saved reports here. Use the active tab to save responses or start an attempt.</div>':''}<div class="pyq-notice" data-pyq-notice tabindex="-1" role="status" ${notice?'':'hidden'}>${esc(notice)}</div>${body}</div>`;
+    if (view === 'session') labelMathChoices(root);
     if (focusTarget) root.querySelector(focusTarget)?.focus();
   }
   function refreshSessionStatus() {
@@ -489,6 +539,31 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
   flushTime();
   const interval=setInterval(()=>{if(!failure)flushTime();refreshSessionStatus();},1000);
   const cleanup=()=>{if(disposed)return;flushTime();disposed=true;clearInterval(interval);root.removeEventListener('click',click);root.removeEventListener('change',change);root.removeEventListener('input',input);root.removeEventListener('error',figureError,true);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);};
+  // The reader can be exploring a different question from the writer. Keep
+  // its actual controls, keyboard focus, scroll and open disclosures in place.
+  function syncReaderSession(session) {
+    const value = session.responses[displayIndex];
+    root.querySelectorAll('[data-pyq-choice]').forEach(input => {
+      input.checked = Array.isArray(value) ? value.includes(input.value) : input.value === value;
+    });
+    const numeric = root.querySelector('[data-pyq-numeric]');
+    if (numeric) numeric.value = value ?? '';
+    const flag = root.querySelector('[data-pyq-action="flag"]');
+    if (flag) flag.textContent = session.flags[displayIndex] ? '★ Unflag' : '☆ Flag for review';
+    root.querySelectorAll('.pyq-palette button').forEach(button => {
+      const flagged = !!session.flags[Number(button.dataset.value)];
+      if (button.classList.contains('is-flagged') === flagged) return;
+      button.classList.toggle('is-flagged', flagged);
+      if (!flagged) button.querySelector('span')?.remove();
+      else {
+        const star = document.createElement('span');
+        star.setAttribute('aria-hidden', 'true');
+        star.textContent = '★';
+        button.append(star);
+      }
+    });
+    refreshSessionStatus();
+  }
   cleanup.updateWorkspace=next=>{
     if(!readOnly||disposed)return;
     const signature=s=>JSON.stringify(s?{id:s.id,responses:s.responses,flags:s.flags,visited:s.visited}:null);
@@ -497,6 +572,9 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     if(view==='session'&&previous&&!state.active&&state.exam?.phase==='break'){view='break';render();}
     else if(view==='session'&&previous&&!state.active){const done=(state.exams??[]).find(e=>e.papers.some(p=>p?.id===previous.id));if(done){examId=done.id;view='exam-report';}else{reportId=previous.id;view=state.history.some(s=>s.id===reportId)?'report':'hub';}render();}
     else if(view==='break'&&state.exam?.phase!=='break'){view='hub';render();}
+    else if(view==='session' && changed && previous && previous.id===state.active?.id &&
+      previous.questionIds.length===state.active.questionIds.length &&
+      previous.questionIds.every((id,i)=>id===state.active.questionIds[i])) syncReaderSession(state.active);
     else if(view!=='report'&&changed)render();
     else if(view==='report'&&!state.history.some(s=>s.id===reportId)){view='hub';render();}
     else refreshSessionStatus();

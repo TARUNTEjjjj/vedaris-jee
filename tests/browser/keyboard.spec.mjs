@@ -263,3 +263,32 @@ test('original-practice progress restore control is keyboard reachable', async (
   await page.keyboard.press('Space');
   expect((await chooser).isMultiple()).toBe(false);
 });
+
+test('keyboard focus on mathematical answers exposes the option and retains native MathML', async ({page, origin, pageErrors}) => {
+  await openPYQ(page, origin);
+  const activate = async target => {
+    await tabTo(page, target);
+    await page.keyboard.press('Enter');
+  };
+  await activate(paperEntry(page, 2026, 1).getByRole('button', {name: 'Read instructions →'}));
+  await activate(page.getByRole('button', {name: 'Begin full paper →'}));
+  const inputs = page.locator('[data-pyq-choice]');
+  const palette = page.locator('.pyq-palette button');
+  await tabTo(page, inputs.first());
+  await expect(inputs.first()).toHaveAccessibleName(/^A The derivative of the function f is decreasing .*0 comma 1/);
+  await activate(palette.nth(1));
+  await expect(inputs.nth(2)).toHaveAccessibleName('C square root of fraction 5 over 2 end fraction end root');
+  await activate(palette.nth(2));
+  await tabTo(page, inputs.first());
+  await page.keyboard.press('ArrowRight');
+  await expect(inputs.nth(1)).toBeFocused();
+  await expect(inputs.nth(1)).toBeChecked();
+  await expect(inputs.nth(1)).toHaveAccessibleName(/matrix row 1, 1, 1, 1.*row 2, 2, 3, 4.*row 3, 1, 2, 1 end matrix/);
+  await expect(page.locator('.pyq-option math mtable')).toHaveCount(4);
+  await activate(palette.nth(5));
+  await expect(inputs.nth(1)).toHaveAccessibleName('B The distance between the planes P and P subscript 1 end subscript is 30');
+  await activate(palette.nth(37));
+  await expect(inputs.nth(2)).toHaveAccessibleName(/superscript 235 end superscript U/);
+  await expect(inputs.nth(2)).not.toHaveAccessibleName(/\\|\$|undefined/);
+  expect(pageErrors).toEqual([]);
+});

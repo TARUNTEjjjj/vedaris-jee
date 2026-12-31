@@ -208,9 +208,34 @@ test('a second tab is a read-only reader that follows the writer and takes over 
   const readerControls = reader.locator('.pyq-question input');
   for (const control of await readerControls.all()) await expect(control).toBeDisabled();
 
+  const first = reader.locator('.pyq-palette button').first();
+  await expect(meta(reader)).toBeFocused();
   await answerCurrent(writer);
+  await expect(first).toHaveAttribute('aria-label', /, answered/);
+  await expect(meta(reader)).toBeFocused();
+  if (await reader.locator('[data-pyq-choice]').count()) {
+    await expect(reader.locator('[data-pyq-choice]').first()).toBeChecked();
+  } else {
+    await expect(reader.getByLabel('Your numerical answer')).toHaveValue('2');
+  }
+  // A remote edit must not send the reader to the writer's question or
+  // drop keyboard focus back to the beginning of the document.
+  await reader.locator('.pyq-palette button').nth(2).click();
+  await expect(meta(reader)).toContainText('3 / ');
+  await physics(reader).focus();
   await writer.getByRole('button', {name: '☆ Flag for review'}).click();
-  await expect(reader.locator('.pyq-palette button').first()).toHaveAttribute('aria-label', /, answered, flagged for review/);
+  await expect(first).toHaveAttribute('aria-label', /, answered, flagged for review/);
+  await expect(first).toHaveClass(/is-flagged/);
+  await expect(first).toContainText('★');
+  await expect(meta(reader)).toContainText('3 / ');
+  await expect(physics(reader)).toBeFocused();
+  await first.focus();
+  await writer.getByRole('button', {name: '★ Unflag'}).click();
+  await expect(first).not.toHaveClass(/is-flagged/);
+  await expect(first).not.toContainText('★');
+  await expect(first).toBeFocused();
+  await writer.getByRole('button', {name: '☆ Flag for review'}).click();
+  await expect(first).toHaveAttribute('aria-label', /, answered, flagged for review/);
 
   await writer.close();
   await reader.reload();
@@ -218,6 +243,7 @@ test('a second tab is a read-only reader that follows the writer and takes over 
   await expect(reader.getByText(/Read-only tab/)).toHaveCount(0);
   await reader.getByRole('button', {name: 'Resume session →'}).click();
   await expect(reader.getByRole('button', {name: 'Submit attempt →'})).toBeEnabled();
+  await expect(meta(reader)).toBeFocused();
   await expect(reader.locator('.pyq-palette button').first()).toHaveAttribute('aria-label', /, answered, flagged for review/);
 });
 
