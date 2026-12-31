@@ -62,10 +62,40 @@ export function nextBaseline(previous, checks, evidence, {allowGrowth = false} =
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b, 'en')));
 }
 
+// A returned worksheet can be partial. Its own list of rows must never
+// decide which platforms are required for the release.
+const manualIds = [
+  'sr-voiceover-macos-safari', 'sr-voiceover-ios-safari', 'sr-nvda-windows-firefox',
+  'sr-nvda-windows-chrome', 'sr-talkback-android-chrome', 'device-ios-safari-offline',
+  'device-android-chrome-offline', 'browser-firefox-desktop', 'browser-safari-desktop',
+  'zoom-400-percent',
+];
+
+function pendingReviews(manual, releaseVersion) {
+  const rows = Array.isArray(manual?.rows) ? manual.rows : [];
+  const sameBuild = Boolean(releaseVersion) && manual?.build?.releaseVersion === releaseVersion;
+  // Dates are recorded on the tester's device. Allow the latest local date (UTC+14).
+  const latest = new Date(Date.now() + 14 * 3600000).toISOString().slice(0, 10);
+  const pending = manualIds.filter(id => {
+    const matches = rows.filter(row => row?.id === id);
+    if (!sameBuild || matches.length !== 1) return true;
+    const [row] = matches;
+    if (row.status !== 'pass' || [row.tester, row.versions, row.notes].some(value =>
+      typeof value !== 'string' || !value.trim())) return true;
+    const date = row.date;
+    return typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      date > latest || !Number.isFinite(Date.parse(date)) ||
+      new Date(date).toISOString().slice(0, 10) !== date;
+  });
+  for (const row of rows) if (!manualIds.includes(row?.id)) pending.push(row?.id || 'Unknown review');
+  return pending;
+}
+
 // A partial/filtered report is useful for debugging but cannot establish
 // readiness. Keep failed, missing and skipped evidence visible to reviewers.
-export function releaseDecision({checks, accessibility, thresholds, performance, manual, errors = []}) {
+export function releaseDecision({checks, accessibility, thresholds, performance, manual, releaseVersion, testedVersion, errors = []}) {
   const regressions = checks.filter(check => check.status !== 'pass').map(check => check.id);
+  if (!releaseVersion || testedVersion !== releaseVersion) regressions.push('Browser results do not match this build');
   if (!checks.length) regressions.push('No automated browser checks');
   for (const error of errors) regressions.push(error.message ?? 'Playwright run error');
   if (!accessibility.viewsAudited.length) regressions.push('No accessibility audit');
@@ -78,13 +108,12 @@ export function releaseDecision({checks, accessibility, thresholds, performance,
     }
   }
   const knownOpenFailures = Object.entries(accessibility.knownFailures.byRule).map(([rule, patterns]) => `${rule}: ${patterns} view/pattern pairs (baseline)`);
-  const manualChecksNotRun = manual.rows.filter(row => row.status !== 'pass' || !row.tester?.trim() ||
-    !row.versions || !row.notes?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)).map(row => row.id);
+  const manualChecksNotRun = pendingReviews(manual, releaseVersion);
   return {
     automatedGate: regressions.length ? 'fail' : 'pass',
     regressions, knownOpenFailures, manualChecksNotRun,
     releaseReady: !regressions.length && !accessibility.knownFailures.patterns &&
-      manual.rows.length > 0 && !manualChecksNotRun.length,
+      !manualChecksNotRun.length,
   };
 }
 
@@ -123,9 +152,10 @@ async function main() {
     performance: {thresholdStatus: thresholds.status, profiles: performance},
     offline: Object.fromEntries(Object.entries(evidence).filter(([name]) => /^(offline|upgrade)/.test(name))),
     manual: manual.rows,
+    manualBuild: manual.build ?? null,
     // A failed automated check is a regression. Known accessibility failures and
     // manual checks that have not been run keep the release decision open.
-    decision: releaseDecision({checks, accessibility, thresholds, performance, manual, errors: report.errors}),
+    decision: releaseDecision({checks, accessibility, thresholds, performance, manual, releaseVersion: build.version, testedVersion: report.config?.metadata?.releaseVersion, errors: report.errors}),
   };
   await mkdir(join(root, 'test-results/browser-gate'), {recursive: true});
   await writeFile(join(root, 'test-results/browser-gate/evidence.json'), `${JSON.stringify(record, null, 2)}\n`);

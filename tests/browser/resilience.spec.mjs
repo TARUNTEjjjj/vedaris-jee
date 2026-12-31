@@ -240,7 +240,7 @@ test('a deployment during an active paper waits, keeps saving and resumes intact
     expect(await releaseOf(page)).toBe(current.version);
     await page.evaluate(() => { window.__sameDocument = true; });
     await openPYQ(page, origin);
-    await startPaper(page, 2023, 2);
+    await startPaper(page, 2023, 1);
     await answerCurrent(page);
     await page.getByRole('button', {name: '☆ Flag for review'}).click();
 
@@ -265,9 +265,13 @@ test('a deployment during an active paper waits, keeps saving and resumes intact
     await expect(page.locator('.pyq-palette button').nth(1)).toHaveAttribute('aria-label', /, answered/);
     await physics(page).click();
     const figure = page.locator('.pyq-question .pyq-figure img').first();
-    if (await figure.count()) await expect.poll(() => figure.evaluate(img => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+    await expect.poll(() => figure.evaluate(img => img.complete && img.naturalWidth)).toBeGreaterThan(0);
 
-    // Closing the last tab lets the new release activate; the attempt resumes intact.
+    // Lose connectivity before the waiting worker activates. The new release
+    // must still resume the attempt from the previous release's verified content.
+    const oldFigure = await figure.getAttribute('src');
+    await expect.poll(() => page.evaluate(async url => !!(await caches.match(url)), oldFigure)).toBe(true);
+    await goOffline(context, server);
     await page.close();
     const reopened = await context.newPage();
     await reopened.goto(`${origin}/`);
@@ -276,7 +280,15 @@ test('a deployment during an active paper waits, keeps saving and resumes intact
     await reopened.getByRole('button', {name: 'Resume session →'}).click();
     await expect(reopened.locator('.pyq-palette button').first()).toHaveAttribute('aria-label', /, answered, flagged for review/);
     await expect(reopened.locator('.pyq-palette button').nth(1)).toHaveAttribute('aria-label', /, answered/);
-    await recordEvidence(testInfo, 'upgrade-while-active', {from: current.version, to: next.version, waitingWhileActive: true, resumedIntact: true});
+    const resumed = reopened.locator('.pyq-question .pyq-figure img').first();
+    await expect(resumed).toHaveAttribute('src', oldFigure.replace(current.version, next.version));
+    await expect.poll(() => resumed.evaluate(img => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+    await goOnline(context, server);
+    await reopened.locator('.pyq-palette button').nth(18).click();
+    await expect(meta(reopened)).toContainText('19 / 51');
+    await expect.poll(() => resumed.evaluate(img => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+    await recordEvidence(testInfo, 'upgrade-while-active', {from: current.version, to: next.version,
+      waitingWhileActive: true, resumedIntact: true, resumedOffline: true, recoveredFigure: true});
   } finally {
     await server.setRoot(DIST);
     await rm(work, {recursive: true, force: true});

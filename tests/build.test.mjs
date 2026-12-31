@@ -177,6 +177,51 @@ test('large paper assets are fetched on demand, verified, then available offline
   assert.equal(worker.stores.get(worker.cacheName).size,2);
 });
 
+test('offline upgrades recover verified papers and viewed figures without migrating the whole cache', async () => {
+  const shell = 'releases/release-a/', previous = 'a'.repeat(20);
+  const paper = 'data/content/2023-p1.json', figure = 'assets/content/2023-p1/q18.png';
+  const worker = workerHarness({incumbent: {}, precache: [shell], contents: new Map([
+    [shell + 'index.html', 'updated shell'], [shell + paper, 'paper'], [shell + figure, 'figure'],
+  ])});
+  const oldKey = 'vedaris-static:' + worker.scope + ':' + previous;
+  const oldRoot = worker.scope + 'releases/' + previous + '/';
+  worker.stores.set(oldKey, new Map([[oldRoot + paper, new Response('paper')], [oldRoot + figure, new Response('figure')]]));
+  await worker.lifecycle('install');
+  await worker.lifecycle('activate');
+  worker.controls.networkFailure = 'offline';
+  const current = worker.stores.get(worker.cacheName);
+  assert.equal(current.size, 1);
+  assert.equal(await (await worker.request(shell + paper)).text(), 'paper');
+  assert.equal(current.size, 2);
+  assert.equal(await (await worker.request(shell + figure)).text(), 'figure');
+  assert.equal(current.size, 3);
+  worker.stores.delete(oldKey);
+  assert.equal(await (await worker.request(shell + figure)).text(), 'figure');
+  assert.equal(worker.fetches.length, 1);
+});
+
+test('offline upgrades reject changed or missing content, unrelated caches, catalog and code', async () => {
+  const shell = 'releases/release-a/', paper = 'data/content/2023-p1.json';
+  const paths = [paper, 'assets/content/2023-p1/q18.png', 'assets/app.js', 'data/content/catalog.json'];
+  const worker = workerHarness({incumbent: {}, precache: [shell], contents: new Map([
+    [shell + 'index.html', 'updated shell'], ...paths.map(path => [shell + path, 'current']),
+  ])});
+  function seed(scope, version, entries) {
+    worker.stores.set('vedaris-static:' + scope + ':' + version, new Map(entries.map(([path, body]) =>
+      [worker.scope + 'releases/' + version + '/' + path, new Response(body)])));
+  }
+  const matching = paths.map(path => [path, 'current']);
+  seed(worker.scope, 'a'.repeat(20), [[paper, 'outdated'], ...matching.slice(2)]);
+  seed(worker.scope + 'nested/', 'b'.repeat(20), matching);
+  await worker.lifecycle('install');
+  seed(worker.scope, 'c'.repeat(20), matching); // a newer worker is still installing
+  worker.controls.networkFailure = 'offline';
+  for (const path of paths) await assert.rejects(worker.request(shell + path), /offline/);
+  assert.equal(worker.stores.get(worker.cacheName).size, 1);
+  worker.controls.networkFailure = null;
+  assert.equal(await (await worker.request(shell + paper)).text(), 'current');
+});
+
 test('first install controls the first visit but updates never claim existing tabs, even after cache eviction', async () => {
   for (const incumbent of [null, {state: 'activated'}]) {
     const worker = workerHarness({incumbent});

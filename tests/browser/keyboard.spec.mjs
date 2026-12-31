@@ -22,6 +22,17 @@ test('skip link and main navigation work from the keyboard', async ({page, origi
 
 test('PYQ setup, answering, flagging, submit confirmation and review by keyboard', async ({page, origin, pageErrors}) => {
   await openPYQ(page, origin);
+  // Repeated action labels must identify the item before it is opened.
+  for (const selector of ['.pyq-paper-card .pyq-paper-entry', '.pyq-exam-day', '.pyq-bank-list article']) {
+    const entries = page.locator(selector).filter({has: page.getByRole('button')});
+    expect(await entries.count()).toBeGreaterThan(1);
+    for (const entry of await entries.all()) {
+      const source = entry.locator('.pyq-caption');
+      const description = [...await source.allTextContents(), await entry.locator('h3').textContent()].join(' ');
+      await expect(entry.getByRole('button')).toHaveAccessibleDescription(description);
+    }
+  }
+
   // Setup: filters are native selects; typing selects an option without a pointer.
   await tabTo(page, page.getByRole('combobox', {name: 'Subject'}));
   await page.keyboard.type('Chem');
@@ -55,7 +66,14 @@ test('PYQ setup, answering, flagging, submit confirmation and review by keyboard
   await expect(questionHeading).toHaveAccessibleName(/Mathematics/);
   await expect(questionHeading).toHaveAccessibleDescription(/correct.*incorrect.*blank/);
 
-  // Answer the first question with whichever native control it uses.
+  // The confirmation is inline. Tab past it to answer and verify both the
+  // visible count and the description read when returning to the submit button.
+  const finish = page.getByRole('button', {name: 'Submit & see report'});
+  const cancel = page.getByRole('button', {name: 'Keep working'});
+  const submit = page.getByRole('button', {name: 'Submit attempt →'});
+  await tabTo(page, submit);
+  await page.keyboard.press('Enter');
+  await expect(finish).toHaveAccessibleDescription(/0 answered.*51 unanswered/);
   const choice = page.locator('[data-pyq-choice]').first();
   if (await choice.count()) {
     await tabTo(page, choice);
@@ -66,8 +84,12 @@ test('PYQ setup, answering, flagging, submit confirmation and review by keyboard
     await page.keyboard.type('2');
   }
   await expect(page.locator('.pyq-palette button').first()).toHaveAttribute('aria-label', /, answered/);
+  await expect(page.locator('.pyq-submit-confirm p')).toHaveText(/1 answered.*50 unanswered/);
+  await expect(finish).toHaveAccessibleDescription(/1 answered.*50 unanswered/);
+  await tabTo(page, cancel, {reverse: true});
+  await page.keyboard.press('Enter');
 
-  await tabTo(page, page.getByRole('button', {name: '☆ Flag for review'}));
+  await tabTo(page, page.getByRole('button', {name: '☆ Flag for review'}), {reverse: true});
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', {name: '★ Unflag'})).toBeVisible();
   await expect(page.getByRole('button', {name: '★ Unflag'})).toBeFocused();
@@ -83,6 +105,22 @@ test('PYQ setup, answering, flagging, submit confirmation and review by keyboard
   await expect(page.locator('.pyq-question-meta')).toContainText('5 / 51');
   await expect(questionHeading).toBeFocused();
   await expect(page.locator('.pyq-palette button').nth(4)).toHaveAttribute('aria-current', 'true');
+  // Q8 is numerical. Editing and erasing it must update the same pending
+  // confirmation without rerendering the input or dropping keyboard focus.
+  await tabTo(page, page.locator('.pyq-palette button').nth(7));
+  await page.keyboard.press('Enter');
+  await tabTo(page, submit);
+  await page.keyboard.press('Enter');
+  const numeric = page.getByLabel('Your numerical answer');
+  await tabTo(page, numeric);
+  await page.keyboard.type('7');
+  await expect(finish).toHaveAccessibleDescription(/2 answered.*49 unanswered.*1 flagged/);
+  await expect(numeric).toBeFocused();
+  await page.keyboard.press('Backspace');
+  await expect(finish).toHaveAccessibleDescription(/1 answered.*50 unanswered.*1 flagged/);
+  await expect(numeric).toBeFocused();
+  await tabTo(page, cancel, {reverse: true});
+  await page.keyboard.press('Enter');
   const physics = page.getByRole('navigation', {name: 'Jump to subject'}).getByRole('button', {name: 'Physics'});
   await tabTo(page, physics, {reverse: true});
   await page.keyboard.press('Enter');
@@ -112,6 +150,9 @@ test('PYQ setup, answering, flagging, submit confirmation and review by keyboard
   await expect(page.getByText('YOUR COMPLETED PYQ ATTEMPT')).toBeVisible();
   await expect(page.getByRole('heading', {level: 1, name: '2023 · Paper 1'})).toBeVisible();
   await expect(page.locator('.pyq-page h1')).toBeFocused();
+  await expect(page.locator('.pyq-page h1')).toHaveAccessibleDescription(
+    'Marks earned 1 out of 180. Physics 0 out of 60. Chemistry 0 out of 60. Mathematics 1 out of 60.'
+  );
   const flagged = page.getByRole('group', {name: 'Filter review questions'}).getByRole('button', {name: /Flagged/});
   await tabTo(page, flagged);
   await page.keyboard.press('Enter');

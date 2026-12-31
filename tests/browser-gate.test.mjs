@@ -15,7 +15,8 @@ test('gate host applies the same _headers rules as Pages', async () => {
 
 test('manual rows are never recorded as run without a tester, date and versions', async () => {
   const manual = await read('./browser/manual-checks.json');
-  assert.ok(manual.rows.length >= 5);
+  assert.equal(manual.rows.length, 10);
+  assert.equal(new Set(manual.rows.map(row => row.id)).size, 10);
   assert.ok(manual.rows.some(row => row.kind === 'screen-reader'));
   for (const row of manual.rows) {
     assert.ok(['not-yet-run', 'pass', 'fail'].includes(row.status), row.id);
@@ -62,17 +63,21 @@ test('the accessibility baseline only shrinks, including once it is empty, and o
   assert.throws(() => nextBaseline({known: {'overview|color-contrast|#111111 on #222222': 1}}, [...pass, {id: 'axe.spec.mjs › axe: #tests', status: 'fail'}], evidence), /failed or skipped checks/);
 });
 
-test('release decision rejects missing, skipped and regressed evidence even after a manual pass', () => {
+test('release decision rejects missing, skipped and regressed evidence even after a manual pass', async () => {
   // Synthetic fixture for the decision function only. Never persisted to a release record.
+  const {rows} = await read('./browser/manual-checks.json');
   const inputs = {
     checks: [{id: 'test', status: 'pass'}],
     accessibility: {viewsAudited: ['fixture'], regressions: [], knownFailures: {patterns: 0, byRule: {}}},
     thresholds: {profiles: {desktop: {duration: 200}}},
     performance: {desktop: {checks: {duration: {value: 100, pass: true}}}},
-    manual: {rows: [{id: 'fixture', status: 'pass', tester: 'unit test', date: '2001-01-01', versions: 'fixture', notes: 'fixture'}]},
+    releaseVersion: 'fixture', testedVersion: 'fixture',
+    manual: {build: {releaseVersion: 'fixture'}, rows: rows.map(({id}) =>
+      ({id, status: 'pass', tester: 'unit test', date: '2001-01-01', versions: 'fixture', notes: 'fixture'}))},
   };
   assert.equal(releaseDecision(inputs).releaseReady, true);
   for (const changes of [
+    {testedVersion: 'old'}, {testedVersion: undefined},
     {checks: []}, {checks: [{id: 'skipped', status: 'skipped'}]},
     {errors: [{message: 'setup failed'}]},
     {accessibility: {...inputs.accessibility, regressions: [{key: 'contrast'}]}},
@@ -84,9 +89,25 @@ test('release decision rejects missing, skipped and regressed evidence even afte
     assert.equal(decision.automatedGate, 'fail');
     assert.equal(decision.releaseReady, false);
   }
-  for (const rows of [[], [{...inputs.manual.rows[0], status: 'not-yet-run'}], [{...inputs.manual.rows[0], tester: ''}]]) {
-    const decision = releaseDecision({...inputs, manual: {rows}});
+  const [first, ...others] = inputs.manual.rows;
+  for (const invalid of [
+    {status: 'not-yet-run'}, {status: 'fail'}, {tester: ' '}, {notes: ''},
+    {versions: '  '}, {versions: {}}, {date: '2001-02-29'}, {date: '9999-01-01'},
+  ]) {
+    const manual = {...inputs.manual, rows: [{...first, ...invalid}, ...others]};
+    const decision = releaseDecision({...inputs, manual});
     assert.equal(decision.automatedGate, 'pass');
     assert.equal(decision.releaseReady, false);
+    assert.deepEqual(decision.manualChecksNotRun, [first.id]);
+  }
+  for (const incomplete of [[], [first], others, [first, first, ...others],
+    [others[0], ...others], [...inputs.manual.rows, {...first, id: 'extra'}]]) {
+    const manual = {...inputs.manual, rows: incomplete};
+    assert.equal(releaseDecision({...inputs, manual}).releaseReady, false);
+  }
+  for (const build of [undefined, {releaseVersion: 'older'}]) {
+    const decision = releaseDecision({...inputs, manual: {...inputs.manual, build}});
+    assert.equal(decision.releaseReady, false);
+    assert.deepEqual(decision.manualChecksNotRun, rows.map(row => row.id));
   }
 });

@@ -36,12 +36,33 @@ const SHELL = new URL(${JSON.stringify(shell)}, SCOPE).href;
 const FILES = new Map(Object.entries(${JSON.stringify(files)}).map(([path, hash]) => [new URL(path, SCOPE).href, hash]));
 const PRECACHE = ${JSON.stringify(precache)}.map(path => new URL(path, SCOPE).href);
 const ROOT = new URL(SCOPE);
-async function verifiedFetch(url) {
-  const response = await fetch(new Request(url, {cache: 'reload', credentials: 'same-origin', redirect: 'error'}));
+async function verifyResponse(url, response) {
   if (!response.ok || response.redirected) throw new Error('Release asset unavailable: ' + url);
   const actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer()))).map(byte => byte.toString(16).padStart(2, '0')).join('');
   if (actual !== FILES.get(url)) throw new Error('Release asset digest mismatch: ' + url);
   return response;
+}
+async function verifiedFetch(url) {
+  const response = await fetch(new Request(url, {cache: 'reload', credentials: 'same-origin', redirect: 'error'}));
+  return verifyResponse(url, response);
+}
+// A waiting update can activate after the learner closes the last tab offline.
+// Recover only a paper or figure from the immediately preceding scoped cache,
+// and only if its bytes satisfy this release's inventory. Never reuse app code.
+async function previousContent(url) {
+  if (!url.startsWith(SHELL)) return;
+  const path = url.slice(SHELL.length);
+  if (!${/^(?:data\/content\/[0-9]{4}-p[12]\.json|assets\/content\/[a-zA-Z0-9_/-]+\.(?:png|jpe?g|webp|gif|svg))$/i}.test(path)) return;
+  const keys = await caches.keys();
+  const index = keys.indexOf(CACHE);
+  if (index < 1) return;
+  const name = keys.slice(0, index).reverse().find(key =>
+    key.startsWith(CACHE_PREFIX) && /^[a-f0-9]{20}$/.test(key.slice(CACHE_PREFIX.length)));
+  if (!name) return;
+  const version = name.slice(CACHE_PREFIX.length);
+  const oldUrl = new URL('releases/' + version + '/' + path, SCOPE).href;
+  const candidate = await (await caches.open(name)).match(oldUrl);
+  if (candidate) return verifyResponse(url, candidate);
 }
 // A new installation has no incumbent. An update must never take control of
 // open attempts, even if an older cache was evicted while the page was open.
@@ -70,13 +91,14 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
 // only outstanding reads, including the cache lookup, and give each tab a body.
 const pending = new Map();
 async function readAsset(url) {
-  let cache;
+  let cache, previous;
   try {
     cache = await caches.open(CACHE);
     const cached = await cache.match(url);
     if (cached) return cached;
-  } catch { /* Storage can be unavailable even with a working network. */ }
-  const response = await verifiedFetch(url);
+    previous = await previousContent(url);
+  } catch { /* Missing, changed or unreadable content needs a fresh download. */ }
+  const response = previous ?? await verifiedFetch(url);
   if (cache) {
     try { await cache.put(url, response.clone()); } catch {}
   }
