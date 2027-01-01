@@ -46,21 +46,44 @@ async function verifiedFetch(url) {
   const response = await fetch(new Request(url, {cache: 'reload', credentials: 'same-origin', redirect: 'error'}));
   return verifyResponse(url, response);
 }
-// A waiting update can activate after the learner closes the last tab offline.
-// Recover only a paper or figure from the immediately preceding scoped cache,
-// and only if its bytes satisfy this release's inventory. Never reuse app code.
-async function previousContent(url) {
-  if (!url.startsWith(SHELL)) return;
-  const path = url.slice(SHELL.length);
-  if (!${/^(?:data\/content\/[0-9]{4}-p[12]\.json|assets\/content\/[a-zA-Z0-9_/-]+\.(?:png|jpe?g|webp|gif|svg))$/i}.test(path)) return;
+const STUDY_CONTENT = ${/^(?:data\/content\/[0-9]{4}-p[12]\.json|assets\/content\/[a-zA-Z0-9_/-]+\.(?:png|jpe?g|webp|gif|svg))$/i};
+const scopedCache = key => key.startsWith(CACHE_PREFIX) && /^[a-f0-9]{20}$/.test(key.slice(CACHE_PREFIX.length));
+const releaseRoot = name => new URL('releases/' + name.slice(CACHE_PREFIX.length) + '/', SCOPE).href;
+
+// A waiting update can be superseded, or a learner might open the dashboard
+// between releases without touching a paper. Skip these shell-only releases.
+// Inspect keys only. Recovery stays lazy and verifies each body on demand.
+async function prunePreviousCaches() {
   const keys = await caches.keys();
   const index = keys.indexOf(CACHE);
   if (index < 1) return;
-  const name = keys.slice(0, index).reverse().find(key =>
-    key.startsWith(CACHE_PREFIX) && /^[a-f0-9]{20}$/.test(key.slice(CACHE_PREFIX.length)));
+  const previous = keys.slice(0, index).filter(scopedCache).reverse();
+  if (previous.length < 2) return;
+  let retain = previous[0];
+  for (const name of previous) {
+    const root = releaseRoot(name);
+    const requests = await (await caches.open(name)).keys();
+    if (requests.some(({url}) => {
+      if (!url.startsWith(root)) return false;
+      const path = url.slice(root.length);
+      return STUDY_CONTENT.test(path) && FILES.has(SHELL + path);
+    })) {
+      retain = name;
+      break;
+    }
+  }
+  await Promise.all(previous.filter(name => name !== retain).map(name => caches.delete(name)));
+}
+async function previousContent(url) {
+  if (!url.startsWith(SHELL)) return;
+  const path = url.slice(SHELL.length);
+  if (!STUDY_CONTENT.test(path)) return;
+  const keys = await caches.keys();
+  const index = keys.indexOf(CACHE);
+  if (index < 1) return;
+  const name = keys.slice(0, index).reverse().find(scopedCache);
   if (!name) return;
-  const version = name.slice(CACHE_PREFIX.length);
-  const oldUrl = new URL('releases/' + version + '/' + path, SCOPE).href;
+  const oldUrl = releaseRoot(name) + path;
   const candidate = await (await caches.open(name)).match(oldUrl);
   if (candidate) return verifyResponse(url, candidate);
 }
@@ -81,9 +104,8 @@ self.addEventListener('install', event => event.waitUntil((async () => {
   } catch (error) { await caches.delete(CACHE); throw error; }
 })()));
 self.addEventListener('activate', event => event.waitUntil((async () => {
-  const keys = await caches.keys();
-  const older = keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE);
-  await Promise.all(older.slice(0,-1).map(key => caches.delete(key)));
+  // If storage is temporarily unavailable leave the old caches untouched.
+  try { await prunePreviousCaches(); } catch { /* Cleanup can wait for the next update. */ }
   // Start caching papers on the original page without a second online visit.
   if (firstInstall) await self.clients.claim();
 })()));

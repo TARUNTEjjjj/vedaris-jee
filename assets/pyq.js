@@ -64,6 +64,54 @@ function labelMathChoices(root) {
 }
 
 
+// WebKit does not put horizontally scrollable math in the tab order, and
+// focusing the wrapper alone does not make its arrow keys scroll. Keep the
+// native MathML tree intact and add a single stop only while content overflows.
+function equationNavigation(root) {
+  if (typeof ResizeObserver !== 'function') return null;
+  function measure(wrapper) {
+    const overflows = wrapper.clientWidth > 0 && wrapper.scrollWidth > wrapper.clientWidth + 1;
+    if (overflows === wrapper.hasAttribute('tabindex')) return;
+    if (overflows) {
+      wrapper.tabIndex = 0;
+      wrapper.setAttribute('role', 'group');
+      wrapper.setAttribute('aria-label', 'Scrollable equation. Use left and right arrows.');
+    } else {
+      wrapper.removeAttribute('tabindex');
+      wrapper.removeAttribute('role');
+      wrapper.removeAttribute('aria-label');
+    }
+  }
+  function navigate(event) {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target;
+    if (!target.matches('.katex[tabindex="0"]')) return;
+    event.preventDefault();
+    const step = Math.max(32, Math.floor(target.clientWidth / 3));
+    target.scrollLeft += event.key === 'ArrowRight' ? step : -step;
+  }
+  // The first observation measures each new question, then tracks zoom,
+  // viewport changes and opening or closing a review disclosure.
+  const observer = new ResizeObserver(entries => {
+    for (const {target} of entries) if (root.contains(target)) measure(target);
+  });
+  const fontsChanged = () => root.querySelectorAll('.katex').forEach(measure);
+  document.fonts?.addEventListener('loadingdone', fontsChanged);
+  root.addEventListener('keydown', navigate);
+  return {
+    refresh() {
+      observer.disconnect();
+      root.querySelectorAll('.katex').forEach(wrapper => observer.observe(wrapper));
+    },
+    dispose() {
+      observer.disconnect();
+      document.fonts?.removeEventListener('loadingdone', fontsChanged);
+      root.removeEventListener('keydown', navigate);
+    },
+  };
+}
+
 // These are section-wide instructions, never the number of correct choices
 // for the question currently on screen.
 export function partialRuleText(marking) {
@@ -85,6 +133,7 @@ export function historicalSectionNavigation(questions,subject) {
 export function mountPYQ(root, {registry, markup = {}, workspace, onChange, readOnly = false, filters = {}, backupRaw = null, memoryMode = false} = {}) {
   if (!root || !registry || !workspace || typeof onChange !== 'function') throw new TypeError('PYQ requires a container, registry, workspace and persistence callback.');
   const uid = `pyq-${++mountId}`;
+  const equations = equationNavigation(root);
   let state = workspace, view = 'hub', displayIndex = state.active?.index || 0, reportId = null;
   let pending = null, pendingExam = null, examId = null, confirmCancel = false, confirmSubmit = false, reportFilter = 'all', page = 1, notice = '', disposed = false, committing = false;
   let clockAt = Date.now(), failure = false, visible = !document.hidden;
@@ -362,6 +411,7 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
     const body = view==='instructions' && pending ? instructionsHTML() : view==='exam-intro' && pendingExam ? examIntroHTML() : view==='break' ? breakHTML() : view==='exam-report' ? examReportHTML() : view==='session' ? sessionHTML() : view==='report' ? reportHTML() : hubHTML();
     root.innerHTML = `<div class="pyq-page">${memoryMode?'<div class="pyq-readonly" role="status">Memory-only practice: this browser cannot save your work. Export a PYQ backup before closing or reloading this tab.</div>':''}${readOnly?'<div class="pyq-readonly" role="status">Read-only tab: browse questions and saved reports here. Use the active tab to save responses or start an attempt.</div>':''}<div class="pyq-notice" data-pyq-notice tabindex="-1" role="status" ${notice?'':'hidden'}>${esc(notice)}</div>${body}</div>`;
     if (view === 'session') labelMathChoices(root);
+    equations?.refresh();
     if (focusTarget) root.querySelector(focusTarget)?.focus();
   }
   function refreshSessionStatus() {
@@ -538,7 +588,7 @@ export function mountPYQ(root, {registry, markup = {}, workspace, onChange, read
   // Expiry is checked on mount even when the visitor is browsing the bank.
   flushTime();
   const interval=setInterval(()=>{if(!failure)flushTime();refreshSessionStatus();},1000);
-  const cleanup=()=>{if(disposed)return;flushTime();disposed=true;clearInterval(interval);root.removeEventListener('click',click);root.removeEventListener('change',change);root.removeEventListener('input',input);root.removeEventListener('error',figureError,true);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);};
+  const cleanup=()=>{if(disposed)return;flushTime();disposed=true;equations?.dispose();clearInterval(interval);root.removeEventListener('click',click);root.removeEventListener('change',change);root.removeEventListener('input',input);root.removeEventListener('error',figureError,true);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);};
   // The reader can be exploring a different question from the writer. Keep
   // its actual controls, keyboard focus, scroll and open disclosures in place.
   function syncReaderSession(session) {

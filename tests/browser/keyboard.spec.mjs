@@ -292,3 +292,37 @@ test('keyboard focus on mathematical answers exposes the option and retains nati
   await expect(inputs.nth(2)).not.toHaveAccessibleName(/\\|\$|undefined/);
   expect(pageErrors).toEqual([]);
 });
+
+test('overflowing equations support keyboard scrolling after resize and in open reviews', async ({page, origin, pageErrors}) => {
+  const narrow = {width: 320, height: 700};
+  const activate = async target => {
+    await tabTo(page, target);
+    await page.keyboard.press('Enter');
+  };
+  const pan = async equation => {
+    await expect(equation).toHaveAttribute('tabindex', '0');
+    await tabTo(page, equation);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => equation.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => equation.evaluate(el => el.scrollLeft)).toBeLessThan(1);
+  };
+  await openPYQ(page, origin);
+  await activate(paperEntry(page, 2026, 1).getByRole('button', {name: 'Read instructions →'}));
+  await activate(page.getByRole('button', {name: 'Begin full paper →'}));
+  await activate(page.locator('.pyq-palette button').nth(3));
+  const formula = '.katex[tabindex="0"]:has(> math[display="block"])';
+  const displayed = page.locator('.pyq-question').locator(formula);
+  await expect(displayed).toHaveCount(0);
+  await page.setViewportSize(narrow);
+  await pan(displayed.first());
+  await page.setViewportSize({width: 1366, height: 900});
+  await expect(displayed).toHaveCount(0);
+  await activate(page.getByRole('button', {name: 'Submit attempt →'}));
+  await page.keyboard.press('Enter');
+  const review = page.locator('.pyq-review').nth(3);
+  await page.setViewportSize(narrow);
+  await activate(review.locator('summary'));
+  await pan(review.locator(formula).first());
+  expect(pageErrors).toEqual([]);
+});

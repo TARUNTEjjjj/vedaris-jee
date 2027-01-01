@@ -114,7 +114,11 @@ function workerHarness({incumbent = null, scope = 'https://example.org/app/', ve
       if (controls.storageUnavailable) throw new Error("storage unavailable");
       if (!stores.has(name)) stores.set(name, new Map());
       const values = stores.get(name);
-      return {async match(key) { return values.get(typeof key === 'string' ? key : key.url)?.clone(); }, async put(key, value) { values.set(typeof key === 'string' ? key : key.url, value.clone()); }};
+      return {
+        async match(key) { return values.get(typeof key === 'string' ? key : key.url)?.clone(); },
+        async put(key, value) { values.set(typeof key === 'string' ? key : key.url, value.clone()); },
+        async keys() { return [...values.keys()].map(url => new Request(url)); },
+      };
     },
     async keys() { return [...stores.keys()]; },
     async delete(name) { return stores.delete(name); },
@@ -198,6 +202,51 @@ test('offline upgrades recover verified papers and viewed figures without migrat
   worker.stores.delete(oldKey);
   assert.equal(await (await worker.request(shell + figure)).text(), 'figure');
   assert.equal(worker.fetches.length, 1);
+});
+
+test('offline upgrades skip superseded and dashboard-only releases without copying the bank', async () => {
+  const shell = 'releases/release-a/', paper = 'data/content/2023-p1.json';
+  const figure = 'assets/content/2023-p1/question18.png', catalog = 'data/content/catalog.json';
+  const worker = workerHarness({incumbent: {}, precache: [shell, shell + catalog], contents: new Map([
+    [shell + 'index.html', 'new'], [shell + catalog, 'catalog'], [shell + paper, 'bank'], [shell + figure, 'diagram'],
+  ])});
+  const seed = (letter, entries, scope = worker.scope) => {
+    const version = letter.repeat(20);
+    const name = 'vedaris-static:' + scope + ':' + version;
+    const prefix = scope + 'releases/' + version + '/';
+    worker.stores.set(name, new Map(entries.map(([path, value]) => [prefix + path, new Response(value)])));
+    return name;
+  };
+  const obsolete = seed('a', [[paper, 'obsolete']]);
+  const usable = seed('b', [[paper, 'bank'], [figure, 'diagram']]);
+  const dashboard = seed('c', [[catalog, 'catalog'], ['assets/app.js', 'old code']]);
+  const waiting = seed('d', [['data/content/2021-p1.json', 'removed paper']]);
+  const other = seed('e', [[paper, 'other bank']], 'https://other.example/');
+  const nested = seed('f', [[paper, 'different scope']], worker.scope + 'nested/');
+  await worker.lifecycle('install');
+  const newer = seed('1', [[paper, 'future release']]);
+  await worker.lifecycle('activate');
+  for (const name of [obsolete, dashboard, waiting]) assert.equal(worker.stores.has(name), false);
+  for (const name of [usable, other, nested, newer]) assert.equal(worker.stores.has(name), true);
+  const current = worker.stores.get(worker.cacheName);
+  assert.equal(current.size, 2);
+  worker.controls.networkFailure = 'offline';
+  assert.equal(await (await worker.request(shell + paper)).text(), 'bank');
+  assert.equal(await (await worker.request(shell + figure)).text(), 'diagram');
+  assert.equal(current.size, 4);
+  assert.equal(worker.fetches.length, 2);
+});
+
+test('unreadable previous caches do not block activation or delete saved data', async () => {
+  const worker = workerHarness();
+  const names = ['a', 'b'].map(letter => 'vedaris-static:' + worker.scope + ':' + letter.repeat(20));
+  for (const name of names) worker.stores.set(name, new Map());
+  await worker.lifecycle('install');
+  worker.controls.storageUnavailable = true;
+  await worker.lifecycle('activate');
+  assert.equal(worker.controls.claim, 1);
+  assert.ok(names.every(name => worker.stores.has(name)));
+  assert.equal(await (await worker.request('', {mode: 'navigate'})).text(), '<html>release A</html>');
 });
 
 test('offline upgrades reject changed or missing content, unrelated caches, catalog and code', async () => {

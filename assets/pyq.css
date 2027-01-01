@@ -20,3 +20,12 @@
 .pyq-page .katex:has(> math[display="block"]) { display: block; }
 .pyq-page [tabindex="-1"]:focus-visible,
 .pyq-page .katex:focus-visible { outline: 3px solid #8b6329; outline-offset: 3px; }
+
+/* Scroll one container. Center display equations that fit, and keep both
+   ends reachable when the expression is wider than the available space. */
+.pyq-page .katex > math[display="block"] {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  overflow: visible;
+}
